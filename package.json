@@ -7,10 +7,15 @@
     "node": ">=22"
   },
   "scripts": {
-    "run:seq": "tsx src/run.ts --scheduler seq",
-    "experiments": "tsx test/experiments.ts",
-    "experiments:demo": "tsx test/experiments.ts --schedulers seq,fixed,steal --threads 1,2,4,8,16 --reps 5 --cooldown 5 --affinity all --out results/demo"
-  }, 
+    "experiments:demo": "tsx test/experiments.ts --schedulers seq,fixed,steal --threads 1,2,4,8,16 --reps 5 --cooldown 5 --affinity all --out results/demo",
+    "experiments:expAll": "tsx test/experiments.ts --schedulers seq,fixed,steal --threads 1,2,4,6,8,10,12,16 --reps 10 --affinity all --out results/exp",
+    "experiments:expP": "tsx test/experiments.ts --schedulers seq,fixed,steal --threads 1,2,4,6,8,10,12 --reps 10 --affinity P --out results/exp",
+    "experiments:expP1": "tsx test/experiments.ts --schedulers seq,fixed,steal --threads 1,2,4,6,8,12 --reps 10 --affinity P1 --out results/exp",
+    "experiments:expE": "tsx test/experiments.ts --schedulers seq,fixed,steal --threads 1,2,4,8 --reps 10 --affinity E --out results/exp",
+    "experiments:expSMT": "tsx test/experiments.ts --schedulers fixed,steal --threads 2 --reps 10 --affinity SMT --out results/exp",
+    "experiments:expNOSMT": "tsx test/experiments.ts --schedulers fixed,steal --threads 2 --reps 10 --affinity NOSMT --out results/exp",
+    "experiments:run-all": "powershell -NoProfile -ExecutionPolicy Bypass -File test/run-all.ps1"
+  },
   "dependencies": {
     "pokemon-showdown": "0.11.11"
   },

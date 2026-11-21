@@ -12,8 +12,11 @@
 //   npx tsx test/experiments.ts                     (matriz da proposta: 15 pontos × 10 reps)
 //   npx tsx test/experiments.ts --threads 1,2,4,8 --reps 3 --cooldown 20 --affinity 0xffff
 //   npx tsx test/experiments.ts --order random --order-seed 7 --dry-run
-//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 1,2,4,8,12,16 --affinity P
-//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 1,2,3,4 --affinity E
+//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 1,2,4,6,8,12 --affinity P
+//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 1,2,4,8 --affinity E
+//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 1,2,4,6 --affinity P1  (sem SMT)
+//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 2 --affinity SMT --out results/smt
+//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 2 --affinity NOSMT --out results/smt
 //
 // Dimensionamento (piloto nesta máquina, i7-13620H): ~80 ms por combate. Com pop 24, gens 8
 // e k 4 são 768 combates por run (~72 s no seq t=1, ~13 s a 16 threads). A matriz completa
@@ -52,9 +55,17 @@ interface Affinity {
   label: string;
 }
 
-// i7-13620H: 6 P-cores com HT = CPUs lógicas 0-11; 4 E-cores = CPUs 12-15.
-// Se a máquina tiver outra topologia, basta mudar estas duas máscaras.
-const HYBRID_MASKS = { P: 0x0fffn, E: 0xf000n } as const;
+// Topologia verificada nesta máquina com GetLogicalProcessorInformationEx (Windows):
+//   core  0..5: effClass 1, SMT, CPUs (0,1) (2,3) (4,5) (6,7) (8,9) (10,11)  -> P-cores
+//   core  6..9: effClass 0, sem SMT, CPUs 12, 13, 14, 15                        -> E-cores
+// Se a máquina tiver outra topologia, basta mudar estas máscaras.
+const AFFINITY_ALIASES = {
+  p: { mask: 0x0fffn, label: 'P' },      // 6 P-cores, 12 CPUs lógicas (SMT disponível)
+  e: { mask: 0xf000n, label: 'E' },      // 4 E-cores, sem SMT
+  p1: { mask: 0x0555n, label: 'P1' },    // 6 P-cores, 1 CPU lógica por core (SMT desligado)
+  smt: { mask: 0x0003n, label: 'SMT' },  // um P-core, os dois irmãos SMT (CPUs 0,1); usar threads=2
+  nosmt: { mask: 0x0005n, label: 'NOSMT' }, // dois P-cores, um irmão cada (CPUs 0,2); usar threads=2
+} as const;
 
 // --- Argumentos ----------------------------------------------------------------------
 
@@ -88,13 +99,18 @@ function schedulerList(spec: string): Scheduler[] {
 
 /**
  * `--affinity` aceita:
- *   - `all`  → todas as CPUs lógicas (0xffff nesta máquina)
- *   - `P`    → só os P-cores (0x0fff)
- *   - `E`    → só os E-cores (0xf000)
- *   - `none` → sem afinidade
+ *   - `all`   → todas as CPUs lógicas (0xffff nesta máquina)
+ *   - `P`     → só os 6 P-cores, 12 CPUs lógicas (0x0fff)
+ *   - `E`     → só os 4 E-cores, sem SMT (0xf000)
+ *   - `P1`    → 6 P-cores com 1 CPU lógica cada, sem SMT (0x0555)
+ *   - `SMT`   → um P-core, os dois irmãos SMT (0x0003); comparar com `NOSMT` a threads=2
+ *   - `NOSMT` → dois P-cores, um irmão cada (0x0005); comparar com `SMT` a threads=2
+ *   - `none`  → sem afinidade
  *   - uma máscara hexadecimal (bit i = CPU lógico i), ex.: `0x3` = CPUs 0 e 1
  *
- * Os aliases P/E permitem comparar núcleos de desempenho e eficiência sem decorar máscaras.
+ * O Node não consegue fixar cada worker a um CPU; a máscara restringe o conjunto onde o
+ * processo inteiro (master + workers) pode correr. Para `SMT`/`NOSMT` a máscara é escolhida
+ * de modo a que a diferença seja o uso de irmãos SMT versus cores físicos distintos.
  */
 function parseAffinity(spec: string, cpus: number): Affinity | null {
   const key = spec.trim().toLowerCase();
@@ -105,17 +121,17 @@ function parseAffinity(spec: string, cpus: number): Affinity | null {
   if (key === 'all') {
     mask = (1n << BigInt(cpus)) - 1n;
     label = 'all';
-  } else if (key === 'p' || key === 'e') {
-    const alias = key.toUpperCase() as 'P' | 'E';
-    mask = HYBRID_MASKS[alias];
-    label = alias;
+  } else if (AFFINITY_ALIASES[key as keyof typeof AFFINITY_ALIASES]) {
+    const alias = AFFINITY_ALIASES[key as keyof typeof AFFINITY_ALIASES];
+    mask = alias.mask;
+    label = alias.label;
   } else {
     const hex = /^0x/i.test(spec) ? spec : `0x${spec}`;
     mask = BigInt(hex);
     label = `0x${mask.toString(16)}`;
   }
 
-  if (mask <= 0n) throw new Error('--affinity tem de ser uma máscara não nula (ou "all"/"P"/"E"/"none")');
+  if (mask <= 0n) throw new Error('--affinity tem de ser uma máscara não nula (ou "all"/"P"/"E"/"P1"/"SMT"/"NOSMT"/"none")');
   if (mask >> BigInt(cpus) !== 0n) {
     throw new Error(`--affinity ${label} (0x${mask.toString(16)}) seleciona CPUs inexistentes (a máquina tem ${cpus})`);
   }

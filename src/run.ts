@@ -138,6 +138,13 @@ async function main() {
     }
 
     const sum = (f: (s: GenerationStats) => number) => res.history.reduce((acc, s) => acc + f(s), 0);
+    // Tempo ocupado por worker, somado nas várias gerações: permite calcular o desequilíbrio
+    // de carga (RQ1) e comparar P-cores / E-cores / SMT (RQ2) a partir do JSON de cada run.
+    const nWorkers = res.history[0]?.workerBusyMs?.length ?? 0;
+    const workerBusyMs = nWorkers
+      ? Array.from({ length: nWorkers }, (_, w) => sum((s) => s.workerBusyMs?.[w] ?? 0))
+      : null;
+    const steals = res.history.some((s) => s.steals !== undefined) ? sum((s) => s.steals ?? 0) : null;
     // Distribuição global dos custos (todas as gerações), para justificar o H1.
     const taskStats = computeTaskStats(res.history.flatMap((s) => s.taskMs ?? []));
     // Turnos por combate: o turno é a unidade de trabalho do Showdown, por isso o seu
@@ -153,6 +160,8 @@ async function main() {
       serialMs: sum((s) => s.serialMs),
       totalBattles: res.totalBattles,
       taskStats,
+      workerBusyMs,
+      steals,
       turnsStats,
       totalTurns: turns.reduce((a, b) => a + b, 0),
       turnsPerBattle: turnsStats ? turnsStats.mean : null,
