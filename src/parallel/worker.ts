@@ -32,11 +32,14 @@ port.on('message', async (msg: MasterMessage) => {
         const batchT0 = performance.now();
         const scores: number[] = new Array(msg.tasks.length);
         const taskMs: number[] = new Array(msg.tasks.length);
+        const turns: number[] = new Array(msg.tasks.length);
         for (let i = 0; i < msg.tasks.length; i++) {
           const t = msg.tasks[i];
           const seed = battleSeed(baseSeed, msg.gen, t.opponent, t.k);
           const taskT0 = performance.now();
-          scores[i] = await playTask(t.team, opponents[t.opponent], seed, t.k, format);
+          const r = await playTask(t.team, opponents[t.opponent], seed, t.k, format);
+          scores[i] = r.score;
+          turns[i] = r.turns;
           taskMs[i] = performance.now() - taskT0;
         }
         port.postMessage({
@@ -44,6 +47,7 @@ port.on('message', async (msg: MasterMessage) => {
           id: msg.id,
           scores,
           taskMs,
+          turns,
           ms: performance.now() - batchT0,
         });
         return;

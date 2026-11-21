@@ -99,9 +99,12 @@ async function main() {
   try {
     // Aquecimento fora da medição (JIT, caches do Dex, arranque dos workers). gen = -2 não é
     // usada pelo GA nem pela validação, por isso não mexe nos resultados.
+    let warmupMs = 0;
     if (a.warmup !== '0') {
+      const tWarm = process.hrtime.bigint();
       const warm = Array.from({ length: Math.max(4, threads) }, (_, i) => packTeam(generateTeam([seed, i, 3, 3])));
       await evaluator.evaluate(warm, -2, { battlesPerOpponent: 2 });
+      warmupMs = Number(process.hrtime.bigint() - tWarm) / 1e6;
     }
 
     const log = (s: GenerationStats) => {
@@ -111,10 +114,12 @@ async function main() {
       const meanBusy = busy && busy.length ? busy.reduce((x, y) => x + y, 0) / busy.length : 0;
       const imb = busy && meanBusy > 0 ? Math.max(...busy) / meanBusy : undefined;
       const ts = s.taskStats;
+      const turnStats = s.turnsStats;
       console.log(
         `gen ${String(s.gen).padStart(2)}  best ${s.best.toFixed(3)}  mean ${s.mean.toFixed(3)}  ` +
           `battles ${s.battles}  eval ${s.evalMs.toFixed(0)} ms  serial ${s.serialMs.toFixed(0)} ms` +
           (ts ? `  cv ${ts.cv.toFixed(2)}  max/med ${ts.maxOverMedian.toFixed(2)}` : '') +
+          (turnStats ? `  turnos ${turnStats.mean.toFixed(1)}` : '') +
           (imb !== undefined ? `  imb ${imb.toFixed(2)}` : '') +
           (s.steals !== undefined ? `  steals ${s.steals}` : ''),
       );
@@ -135,14 +140,22 @@ async function main() {
     const sum = (f: (s: GenerationStats) => number) => res.history.reduce((acc, s) => acc + f(s), 0);
     // Distribuição global dos custos (todas as gerações), para justificar o H1.
     const taskStats = computeTaskStats(res.history.flatMap((s) => s.taskMs ?? []));
+    // Turnos por combate: o turno é a unidade de trabalho do Showdown, por isso o seu
+    // crescimento explica o custo assimétrico dos combates.
+    const turns = res.history.flatMap((s) => s.turns ?? []);
+    const turnsStats = computeTaskStats(turns);
     const summary = {
       wallMs,
+      warmupMs,
       totalMs: res.totalMs,
       evalMs: sum((s) => s.evalMs),
       evalWallMs: sum((s) => s.evalWallMs),
       serialMs: sum((s) => s.serialMs),
       totalBattles: res.totalBattles,
       taskStats,
+      turnsStats,
+      totalTurns: turns.reduce((a, b) => a + b, 0),
+      turnsPerBattle: turnsStats ? turnsStats.mean : null,
       bestFitness: res.bestFitness,
       bestGeneration: res.bestGen,
       bestTeam: describeTeam(res.best),
@@ -159,6 +172,8 @@ async function main() {
         platform: `${os.platform()} ${os.release()}`,
         cpu: cpus[0]?.model,
         logicalCpus: cpus.length,
+        // Máscara de afinidade aplicada pelo runner (start /affinity ou taskset); null se não houve.
+        affinity: process.env.PPTO_AFFINITY_MASK ?? null,
         argv: process.argv.slice(2),
         date: new Date().toISOString(),
       },
@@ -175,6 +190,7 @@ async function main() {
         (taskStats
           ? `, cv ${taskStats.cv.toFixed(2)}, max/med ${taskStats.maxOverMedian.toFixed(2)} (med ${taskStats.median.toFixed(0)} ms)`
           : '') +
+        (turnsStats ? `, ${turnsStats.mean.toFixed(1)} turnos/combate` : '') +
         ` -> ${file}`,
     );
     if (validation) console.log(`validação do melhor: ${validation.fitness.toFixed(3)} (${validation.battles} combates)`);

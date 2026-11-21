@@ -35,6 +35,12 @@ export interface EvalResult {
   taskMs?: number[];
   /** distribuição dos custos dos combates */
   taskStats?: TaskStats;
+  /** nº de turnos de cada combate, pela ordem em que terminaram */
+  turns?: number[];
+  /** distribuição do nº de turnos por combate */
+  turnsStats?: TaskStats;
+  /** soma dos turnos de todos os combates */
+  totalTurns?: number;
   /** tempo ocupado de cada worker (ms); só nos avaliadores paralelos */
   workerBusyMs?: number[];
   /** nº de tarefas roubadas a outros workers; só no work-stealing */
@@ -102,16 +108,22 @@ export function scoreBattle(result: BattleResult, k: number): number {
   return result.winner === candidateSide ? 1 : 0;
 }
 
-/** Executa um combate (a tarefa elementar) e devolve a pontuação da candidata. */
+/** Resultado de uma tarefa: pontuação da candidata e duração do combate em turnos. */
+export interface TaskOutcome {
+  score: number;
+  turns: number;
+}
+
+/** Executa um combate (a tarefa elementar) e devolve a pontuação da candidata e os turnos. */
 export async function playTask(
   candidate: string,
   opponent: string,
   seed: Seed,
   k: number,
   format: string = DEFAULT_FORMAT,
-): Promise<number> {
+): Promise<TaskOutcome> {
   const r = k % 2 === 0 ? await runBattle(candidate, opponent, seed, format) : await runBattle(opponent, candidate, seed, format);
-  return scoreBattle(r, k);
+  return { score: scoreBattle(r, k), turns: r.turns };
 }
 
 export interface SequentialEvaluatorConfig {
@@ -130,14 +142,17 @@ export function createSequentialEvaluator(cfg: SequentialEvaluatorConfig): Evalu
       const t0 = performance.now();
       const fitness: number[] = [];
       const taskMs: number[] = [];
+      const turns: number[] = [];
       let battles = 0;
       for (const team of teams) {
         let score = 0;
         for (let j = 0; j < cfg.opponents.length; j++) {
           for (let k = 0; k < K; k++) {
             const taskT0 = performance.now();
-            score += await playTask(team, cfg.opponents[j], battleSeed(cfg.baseSeed, gen, j, k), k, cfg.format);
+            const r = await playTask(team, cfg.opponents[j], battleSeed(cfg.baseSeed, gen, j, k), k, cfg.format);
             taskMs.push(performance.now() - taskT0);
+            score += r.score;
+            turns.push(r.turns);
             battles++;
           }
         }
@@ -149,6 +164,9 @@ export function createSequentialEvaluator(cfg: SequentialEvaluatorConfig): Evalu
         ms: performance.now() - t0,
         taskMs,
         taskStats: computeTaskStats(taskMs),
+        turns,
+        turnsStats: computeTaskStats(turns),
+        totalTurns: turns.reduce((a, b) => a + b, 0),
       };
     },
   };
@@ -328,15 +346,17 @@ export function createFixedEvaluator(cfg: FixedEvaluatorConfig): Evaluator {
       const sums = new Array<number>(teams.length).fill(0);
       const workerBusyMs = new Array<number>(workers.length).fill(0);
       const taskMs: number[] = [];
+      const turns: number[] = [];
       let battles = 0;
       for (let w = 0; w < chunks.length; w++) {
         const chunk = chunks[w];
         const res = results[w];
-        if (res.scores.length !== chunk.length || res.taskMs.length !== chunk.length) {
+        if (res.scores.length !== chunk.length || res.taskMs.length !== chunk.length || res.turns.length !== chunk.length) {
           throw new Error(`worker ${w} devolveu ${res.scores.length} pontuações para ${chunk.length} tarefas`);
         }
         for (let i = 0; i < chunk.length; i++) sums[chunk[i].teamIndex] += res.scores[i];
         taskMs.push(...res.taskMs);
+        turns.push(...res.turns);
         workerBusyMs[w] = res.ms;
         battles += chunk.length;
       }
@@ -348,6 +368,9 @@ export function createFixedEvaluator(cfg: FixedEvaluatorConfig): Evaluator {
         ms: performance.now() - t0,
         taskMs,
         taskStats: computeTaskStats(taskMs),
+        turns,
+        turnsStats: computeTaskStats(turns),
+        totalTurns: turns.reduce((a, b) => a + b, 0),
         workerBusyMs,
       };
     },
@@ -410,6 +433,7 @@ export function createStealingEvaluator(cfg: StealingEvaluatorConfig): Evaluator
       const sums = new Array<number>(teams.length).fill(0);
       const workerBusyMs = new Array<number>(workers.length).fill(0);
       const taskMs: number[] = [];
+      const turns: number[] = [];
       let battles = 0;
       let steals = 0;
 
@@ -440,11 +464,12 @@ export function createStealingEvaluator(cfg: StealingEvaluatorConfig): Evaluator
             if (!task) return;
 
             const res = await worker.run(gen, [task]);
-            if (res.scores.length !== 1 || res.taskMs.length !== 1) {
+            if (res.scores.length !== 1 || res.taskMs.length !== 1 || res.turns.length !== 1) {
               throw new Error(`worker ${w} devolveu ${res.scores.length} pontuações para 1 tarefa`);
             }
             sums[task.teamIndex] += res.scores[0];
             taskMs.push(res.taskMs[0]);
+            turns.push(res.turns[0]);
             workerBusyMs[w] += res.ms;
             battles++;
           }
@@ -458,6 +483,9 @@ export function createStealingEvaluator(cfg: StealingEvaluatorConfig): Evaluator
         ms: performance.now() - t0,
         taskMs,
         taskStats: computeTaskStats(taskMs),
+        turns,
+        turnsStats: computeTaskStats(turns),
+        totalTurns: turns.reduce((a, b) => a + b, 0),
         workerBusyMs,
         steals,
       };

@@ -46,6 +46,8 @@ export interface ResultMessage {
   scores: number[];
   /** duração de cada tarefa (ms), na mesma ordem de tasks */
   taskMs: number[];
+  /** nº de turnos de cada combate, na mesma ordem de tasks */
+  turns: number[];
   /** tempo total do lote dentro do worker (ms) */
   ms: number;
 }

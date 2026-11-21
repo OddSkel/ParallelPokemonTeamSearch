@@ -4,17 +4,25 @@
 // lançando o run.ts como processo filho. Como um portátil sofre de deriva térmica (as
 // primeiras execuções são mais rápidas do que as últimas), a ordem é intercalada ou
 // aleatória e há pausas de arrefecimento entre execuções. A afinidade de CPU é aplicada
-// a cada processo filho: `start /affinity` no Windows, `taskset -c` no Linux.
+// a cada processo filho: `start /affinity` no Windows, `taskset -c` no Linux. Os resultados
+// ficam em <out>/<afinidade> (ex.: results/exp/all, results/exp/P, results/exp/E), para não
+// misturar P-cores e E-cores.
 //
 // Exemplos:
-//   npx tsx test/experiments.ts
+//   npx tsx test/experiments.ts                     (matriz da proposta: 15 pontos × 10 reps)
 //   npx tsx test/experiments.ts --threads 1,2,4,8 --reps 3 --cooldown 20 --affinity 0xffff
 //   npx tsx test/experiments.ts --order random --order-seed 7 --dry-run
-//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 1,2,4,8,12,16 --affinity 0xffff
+//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 1,2,4,8,12,16 --affinity P
+//   npx tsx test/experiments.ts --schedulers fixed,steal --threads 1,2,3,4 --affinity E
+//
+// Dimensionamento (piloto nesta máquina, i7-13620H): ~80 ms por combate. Com pop 24, gens 8
+// e k 4 são 768 combates por run (~72 s no seq t=1, ~13 s a 16 threads). A matriz completa
+// (15 pontos × 10 reps = 150 execuções) fica em ~1h20 de cálculo + ~40 min de arrefecimento por máscara.
+// Para encurtar: --pop 16 --gens 6, ou --cooldown 10.
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import * as os from 'node:os';
 
@@ -40,7 +48,13 @@ interface Affinity {
   mask: bigint;
   /** CPUs selecionadas pela máscara */
   cpus: number[];
+  /** nome curto para o CSV: "all", "P", "E" ou "0x..." */
+  label: string;
 }
+
+// i7-13620H: 6 P-cores com HT = CPUs lógicas 0-11; 4 E-cores = CPUs 12-15.
+// Se a máquina tiver outra topologia, basta mudar estas duas máscaras.
+const HYBRID_MASKS = { P: 0x0fffn, E: 0xf000n } as const;
 
 // --- Argumentos ----------------------------------------------------------------------
 
@@ -73,21 +87,41 @@ function schedulerList(spec: string): Scheduler[] {
 }
 
 /**
- * `--affinity` é uma máscara em hexadecimal (bit i = CPU lógico i): 0x3 = CPUs 0 e 1,
- * 0xffff = primeiras 16 CPUs. "all" usa todas as CPUs lógicas e "none" desliga a afinidade.
- * Num CPU híbrido isto permite comparar P-cores e E-cores (ex.: 0x0fff vs 0xf000).
+ * `--affinity` aceita:
+ *   - `all`  → todas as CPUs lógicas (0xffff nesta máquina)
+ *   - `P`    → só os P-cores (0x0fff)
+ *   - `E`    → só os E-cores (0xf000)
+ *   - `none` → sem afinidade
+ *   - uma máscara hexadecimal (bit i = CPU lógico i), ex.: `0x3` = CPUs 0 e 1
+ *
+ * Os aliases P/E permitem comparar núcleos de desempenho e eficiência sem decorar máscaras.
  */
 function parseAffinity(spec: string, cpus: number): Affinity | null {
-  if (spec === 'none') return null;
-  const hex = /^0x/i.test(spec) ? spec : `0x${spec}`;
-  const mask = spec === 'all' ? (1n << BigInt(cpus)) - 1n : BigInt(hex);
-  if (mask <= 0n) throw new Error('--affinity tem de ser uma máscara não nula (ou "all"/"none")');
+  const key = spec.trim().toLowerCase();
+  if (key === 'none') return null;
+
+  let mask: bigint;
+  let label: string;
+  if (key === 'all') {
+    mask = (1n << BigInt(cpus)) - 1n;
+    label = 'all';
+  } else if (key === 'p' || key === 'e') {
+    const alias = key.toUpperCase() as 'P' | 'E';
+    mask = HYBRID_MASKS[alias];
+    label = alias;
+  } else {
+    const hex = /^0x/i.test(spec) ? spec : `0x${spec}`;
+    mask = BigInt(hex);
+    label = `0x${mask.toString(16)}`;
+  }
+
+  if (mask <= 0n) throw new Error('--affinity tem de ser uma máscara não nula (ou "all"/"P"/"E"/"none")');
   if (mask >> BigInt(cpus) !== 0n) {
-    throw new Error(`--affinity 0x${mask.toString(16)} seleciona CPUs inexistentes (a máquina tem ${cpus})`);
+    throw new Error(`--affinity ${label} (0x${mask.toString(16)}) seleciona CPUs inexistentes (a máquina tem ${cpus})`);
   }
   const list: number[] = [];
   for (let i = 0; i < cpus; i++) if ((mask >> BigInt(i)) & 1n) list.push(i);
-  return { mask, cpus: list };
+  return { mask, cpus: list, label };
 }
 
 /** "0-7,16-23" em vez de "0,1,2,...,23". */
@@ -197,7 +231,12 @@ function describeCommand(args: string[], affinity: Affinity | null): string {
  * Linux: `taskset -c` e o código de saída é fiável.
  */
 function spawnRun(args: string[], affinity: Affinity | null): Promise<void> {
-  const options = { cwd: ROOT, stdio: 'inherit' as const, windowsHide: true };
+  // A afinidade é aplicada pelo wrapper (start/taskset), mas o run.ts também a regista no
+  // JSON: o runner passa-a por ambiente, já que o processo filho não a consegue ler sozinho.
+  const env = affinity
+    ? { ...process.env, PPTO_AFFINITY_MASK: `0x${affinity.mask.toString(16)}` }
+    : process.env;
+  const options = { cwd: ROOT, stdio: 'inherit' as const, windowsHide: true, env };
 
   let child: ChildProcess;
   if (affinity && process.platform === 'win32') {
@@ -223,25 +262,91 @@ function spawnRun(args: string[], affinity: Affinity | null): Promise<void> {
   });
 }
 
+// --- Manifesto (CSV) -----------------------------------------------------------------
+
+interface RunRecord {
+  run: number;
+  scheduler: Scheduler;
+  threads: number;
+  rep: number;
+  runMs?: number;
+  evalMs?: number;
+  serialMs?: number;
+  processMs: number; // processo inteiro, só para diagnóstico
+}
+
+/**
+ * Índice das execuções; os detalhes (histórico, taskStats, turnos) ficam no JSON de cada run
+ * (`<scheduler>-t<threads>-s<seed>-r<rep>.json`, por isso o `rep` está aqui).
+ *
+ * Colunas de tempo (todas em ms):
+ * - `run_ms`     — tempo do `runGA`: avaliação + parte serial do master, sem arranque/warmup/
+ *                  validação. É a usada no speedup do programa completo e na lei de Amdahl.
+ * - `eval_ms`    — soma do tempo dentro de `evaluate()`: comparação direta dos schedulers.
+ * - `serial_ms`  — parte serial do master (packTeam, seleção, crossover, mutação).
+ * - `process_ms` — processo filho inteiro (arranque do node/tsx incluído), só diagnóstico.
+ *
+ * `affinity` diz qual foi a afinidade aplicada (`all`, `P`, `E`, `none` ou `0x...`) e
+ * `affinity_mask` dá a máscara exata.
+ */
+const CSV_COLUMNS = [
+  'run',
+  'scheduler',
+  'threads',
+  'rep',
+  'affinity',
+  'affinity_mask',
+  'run_ms',
+  'eval_ms',
+  'serial_ms',
+  'process_ms',
+] as const;
+
+type CsvColumn = (typeof CSV_COLUMNS)[number];
+
+function csvCell(v: unknown): string {
+  if (v === undefined || v === null) return '';
+  const s = String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+interface RunSummary {
+  wallMs: number;
+  evalWallMs: number;
+  serialMs: number;
+}
+
+/** Métricas de tempo de um run, lidas do JSON gravado pelo run.ts (null se faltar). */
+function readSummary(file: string): RunSummary | null {
+  try {
+    const s = JSON.parse(readFileSync(file, 'utf8'))?.summary;
+    const ok = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+    if (!ok(s?.wallMs) || !ok(s?.evalWallMs) || !ok(s?.serialMs)) return null;
+    return { wallMs: s.wallMs, evalWallMs: s.evalWallMs, serialMs: s.serialMs };
+  } catch {
+    return null;
+  }
+}
+
 // --- Programa principal --------------------------------------------------------------
 
 async function main() {
   const { values: a } = parseArgs({
     options: {
       schedulers: { type: 'string', default: SCHEDULERS.join(',') },
-      threads: { type: 'string', default: '1,2,4,8' },
-      reps: { type: 'string', default: '3' },
-      pop: { type: 'string', default: '48' },
-      gens: { type: 'string', default: '20' },
+      threads: { type: 'string', default: '1,2,4,6,8,10,12,16' },
+      reps: { type: 'string', default: '10' },
+      pop: { type: 'string', default: '24' },
+      gens: { type: 'string', default: '8' },
       k: { type: 'string', default: '4' },
       seed: { type: 'string', default: '1' },
       warmup: { type: 'string', default: '1' }, // 0 desliga o aquecimento do run.ts
       validate: { type: 'string', default: '0' }, // combates (par) da validação final
-      out: { type: 'string', default: 'results/exp' },
+      out: { type: 'string', default: 'results/exp' }, // base; cada máscara fica em <out>/<máscara>
       order: { type: 'string', default: 'interleaved' },
       'order-seed': { type: 'string', default: '1' },
       cooldown: { type: 'string', default: '15' }, // segundos entre execuções
-      affinity: { type: 'string', default: 'all' }, // máscara hex, "all" ou "none"
+      affinity: { type: 'string', default: 'all' }, // all | P | E | none | máscara hex
       'keep-going': { type: 'boolean', default: false },
       verbose: { type: 'boolean', default: false }, // não passar --quiet ao run.ts
       'dry-run': { type: 'boolean', default: false },
@@ -280,7 +385,12 @@ async function main() {
   }
   if (!existsSync(TSX_CLI)) throw new Error(`não encontrei o CLI do tsx em ${TSX_CLI} (corre npm install)`);
 
-  const out = resolve(a.out!);
+  // Uma pasta por máscara de afinidade: experiências com P-cores e E-cores não se misturam
+  // (e o mesmo `--out` pode ser reutilizado sem colisões de nomes).
+  const outBase = resolve(a.out!);
+  const affinityTag = affinity ? affinity.label : 'none';
+  const affinityMask = affinity ? `0x${affinity.mask.toString(16)}` : '';
+  const out = join(outBase, affinityTag);
   const skippedSeq = schedulers.includes('seq') && !threads.includes(1);
   if (skippedSeq) console.warn('aviso: seq só corre com 1 thread, mas --threads não inclui 1; seq vai ser ignorado');
   const plan = buildPlan(schedulers, threads, reps, order, orderSeed);
@@ -294,8 +404,8 @@ async function main() {
   console.log(`Ordem: ${order} (seed ${orderSeed})${cooldownMs ? `, arrefecimento ${cooldownMs / 1000} s` : ''}`);
   console.log(
     affinity
-      ? `Afinidade: 0x${affinity.mask.toString(16)} (CPUs ${formatCpuList(affinity.cpus)})`
-      : 'Afinidade: desligada',
+      ? `Afinidade: ${affinity.label} (${affinityMask}, CPUs ${formatCpuList(affinity.cpus)})`
+      : 'Afinidade: desligada (none)',
   );
   console.log(`Saída: ${out}\n`);
 
@@ -319,31 +429,29 @@ async function main() {
   }
 
   mkdirSync(out, { recursive: true });
-  const manifest = {
-    createdAt: new Date().toISOString(),
-    node: process.version,
-    platform: `${os.platform()} ${os.release()}`,
-    cpu: os.cpus()[0]?.model,
-    logicalCpus: cpus,
-    affinity: affinity ? { mask: `0x${affinity.mask.toString(16)}`, cpus: affinity.cpus } : null,
-    order,
-    orderSeed,
-    cooldownMs,
-    fixedArgs: { pop, gens, k, seed, warmup, validate },
-    runs: [] as Array<{
-      index: number;
-      scheduler: Scheduler;
-      threads: number;
-      rep: number;
-      file: string;
-      startedAt: string;
-      durationMs: number;
-      ok: boolean;
-      error?: string;
-    }>,
+  const manifestFile = join(out, 'manifest.csv');
+  const records: RunRecord[] = [];
+
+  const writeManifest = () => {
+    const lines = [CSV_COLUMNS.join(',')];
+    for (const r of records) {
+      const row: Record<CsvColumn, string | number | undefined> = {
+        run: r.run,
+        scheduler: r.scheduler,
+        threads: r.threads,
+        rep: r.rep,
+        affinity: affinityTag,
+        affinity_mask: affinityMask,
+        run_ms: r.runMs,
+        eval_ms: r.evalMs,
+        serial_ms: r.serialMs,
+        process_ms: r.processMs,
+      };
+      lines.push(CSV_COLUMNS.map((c) => csvCell(row[c])).join(','));
+    }
+    writeFileSync(manifestFile, lines.join('\n') + '\n');
   };
-  const manifestFile = join(out, 'manifest.json');
-  const writeManifest = () => writeFileSync(manifestFile, JSON.stringify(manifest, null, 2));
+  writeManifest(); // cabeçalho desde já, mesmo que a primeira execução falhe
 
   const failures: string[] = [];
   for (let i = 0; i < plan.length; i++) {
@@ -353,37 +461,51 @@ async function main() {
       await sleep(cooldownMs);
     }
 
-    const file = join(out, `${run.scheduler}-t${run.threads}-s${seed}-r${run.rep}.json`);
+    const name = `${run.scheduler}-t${run.threads}-s${seed}-r${run.rep}.json`;
+    const file = join(out, name);
     const before = existsSync(file) ? statSync(file).mtimeMs : 0;
     const args = ['--scheduler', run.scheduler, '--threads', String(run.threads), '--rep', String(run.rep), ...baseArgs];
     if (!a.verbose) args.push('--quiet');
 
     const label = `[${i + 1}/${plan.length}] ${run.scheduler} t=${run.threads} rep=${run.rep}`;
     console.log(`${label}`);
-    const t0 = Date.now();
-    const startedAt = new Date().toISOString();
+    const t0 = process.hrtime.bigint();
     let ok = false;
     let error: string | undefined;
     try {
       await spawnRun(args, affinity);
       // O run.ts grava o JSON no fim; é essa a prova de sucesso (ver spawnRun).
       ok = existsSync(file) && statSync(file).mtimeMs > before;
-      if (!ok) error = `não gerou ${file}`;
+      if (!ok) error = `não gerou ${name}`;
     } catch (e) {
       error = (e as Error).message;
     }
-    const durationMs = Date.now() - t0;
+    const elapsedMs = Number(process.hrtime.bigint() - t0) / 1e6;
+    const sm = ok ? readSummary(file) : null;
+    if (ok && !sm) {
+      ok = false;
+      error = `${name} sem métricas de tempo`;
+    }
 
-    manifest.runs.push({ index: i + 1, scheduler: run.scheduler, threads: run.threads, rep: run.rep, file, startedAt, durationMs, ok, error });
+    const r1 = (x: number) => Math.round(x * 10) / 10;
+    records.push({
+      run: i + 1,
+      scheduler: run.scheduler,
+      threads: run.threads,
+      rep: run.rep,
+      runMs: sm ? r1(sm.wallMs) : undefined,
+      evalMs: sm ? r1(sm.evalWallMs) : undefined,
+      serialMs: sm ? r1(sm.serialMs) : undefined,
+      processMs: r1(elapsedMs),
+    });
     writeManifest();
 
     if (ok) {
-      console.log(`${label} ok ${(durationMs / 1000).toFixed(1)} s -> ${file}`);
+      console.log(`${label} ok ${(sm!.wallMs / 1000).toFixed(1)} s (GA) -> ${name}`);
     } else {
       failures.push(`${label}: ${error}`);
       console.error(`${label} FALHOU: ${error}`);
       if (!a['keep-going']) {
-        writeManifest();
         throw new Error(`execução ${i + 1}/${plan.length} falhou; ver ${manifestFile}`);
       }
     }

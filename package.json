@@ -7,10 +7,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
     "run:seq": "tsx src/run.ts --scheduler seq",
     "experiments": "tsx test/experiments.ts",
-    "dev": "tsx src/run.ts"
+    "experiments:demo": "tsx test/experiments.ts --schedulers seq,fixed,steal --threads 1,2,4,8,16 --reps 5 --cooldown 5 --affinity all --out results/demo"
   }, 
   "dependencies": {
     "pokemon-showdown": "0.11.11"

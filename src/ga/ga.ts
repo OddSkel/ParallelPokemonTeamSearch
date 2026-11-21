@@ -48,6 +48,12 @@ export interface GenerationStats {
   taskMs?: number[];
   /** distribuição dos custos dos combates (cv, max/mediana, ...) */
   taskStats?: TaskStats;
+  /** nº de turnos de cada combate, pela ordem em que terminaram */
+  turns?: number[];
+  /** distribuição do nº de turnos por combate (mean = turnos por combate) */
+  turnsStats?: TaskStats;
+  /** soma dos turnos de todos os combates */
+  totalTurns?: number;
   /** tempo ocupado de cada worker (ms); só nos avaliadores paralelos */
   workerBusyMs?: number[];
   /** nº de tarefas roubadas a outros workers; só no work-stealing */
@@ -140,6 +146,9 @@ export async function runGA(
       serialMs,
       taskMs: res.taskMs,
       taskStats: res.taskStats,
+      turns: res.turns,
+      turnsStats: res.turnsStats,
+      totalTurns: res.totalTurns,
       workerBusyMs: res.workerBusyMs,
       steals: res.steals,
     };
