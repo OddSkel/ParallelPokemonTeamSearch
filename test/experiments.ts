@@ -18,10 +18,14 @@
 //   npx tsx test/experiments.ts --schedulers fixed,steal --threads 2 --affinity SMT --out results/smt
 //   npx tsx test/experiments.ts --schedulers fixed,steal --threads 2 --affinity NOSMT --out results/smt
 //
-// Dimensionamento (piloto nesta máquina, i7-13620H): ~80 ms por combate. Com pop 24, gens 8
-// e k 4 são 768 combates por run (~72 s no seq t=1, ~13 s a 16 threads). A matriz completa
-// (15 pontos × 10 reps = 150 execuções) fica em ~1h20 de cálculo + ~40 min de arrefecimento por máscara.
-// Para encurtar: --pop 16 --gens 6, ou --cooldown 10.
+// Dimensionamento medido na corrida final (i7-13620H, perfil "Best performance"):
+// 768 combates por run (pop 24, gens 8, k 4) => ~19 s no seq t=1 e ~7,5 s a 16 threads,
+// ou ~25 ms de tempo de run por combate (throughput inverso, NÃO o custo de uma tarefa).
+// A mediana dos taskMs sobe com a contenção: ~23 ms no seq/t=1, ~48 ms a 6 threads e
+// ~128 ms a 16 threads — é isso que limita o speedup. A matriz completa (17 pontos ×
+// 10 reps = 170 execuções) fica em ~30 min de cálculo + ~37 min de arrefecimento por máscara.
+// O piloto inicial (~80 ms/run por combate, ~72 s no seq) correu com outro perfil de energia:
+// não é comparável em valores absolutos. Para encurtar: --pop 16 --gens 6, ou --cooldown 10.
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
