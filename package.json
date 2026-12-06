@@ -15,7 +15,8 @@
     "experiments:expSMT": "tsx test/experiments.ts --schedulers fixed,steal --threads 2 --reps 10 --affinity SMT --out results/exp",
     "experiments:expNOSMT": "tsx test/experiments.ts --schedulers fixed,steal --threads 2 --reps 10 --affinity NOSMT --out results/exp",
     "experiments:run-all": "powershell -NoProfile -ExecutionPolicy Bypass -File test/run-all.ps1",
-    "analyze": "python test/analyze.py"
+    "analyze": "python test/analyze.py",
+    "figures": "python test/plot_figures.py"
   },
   "dependencies": {
     "pokemon-showdown": "0.11.11"
