@@ -1,0 +1,228 @@
+%%% -*-BibTeX-*-
+%%% Do NOT edit. File created by BibTeX with style
+%%% ACM-Reference-Format-Journals [18-Jan-2012].
+
+\begin{thebibliography}{15}
+
+%%% ====================================================================
+%%% NOTE TO THE USER: you can override these defaults by providing
+%%% customized versions of any of these macros before the \bibliography
+%%% command.  Each of them MUST provide its own final punctuation,
+%%% except for \shownote{} and \showURL{}.  The latter does
+%%% not use final punctuation, in order to avoid confusing it with
+%%% the Web address.
+%%%
+%%% To suppress output of a particular field, define its macro to expand
+%%% to an empty string, or better, \unskip, like this:
+%%%
+%%% \newcommand{\showURL}[1]{\unskip}   % LaTeX syntax
+%%%
+%%% \def \showURL #1{\unskip}           % plain TeX syntax
+%%%
+%%% ====================================================================
+
+\ifx \showCODEN    \undefined \def \showCODEN     #1{\unskip}     \fi
+\ifx \showISBNx    \undefined \def \showISBNx     #1{\unskip}     \fi
+\ifx \showISBNxiii \undefined \def \showISBNxiii  #1{\unskip}     \fi
+\ifx \showISSN     \undefined \def \showISSN      #1{\unskip}     \fi
+\ifx \showLCCN     \undefined \def \showLCCN      #1{\unskip}     \fi
+\ifx \shownote     \undefined \def \shownote      #1{#1}          \fi
+\ifx \showarticletitle \undefined \def \showarticletitle #1{#1}   \fi
+\ifx \showURL      \undefined \def \showURL       {\relax}        \fi
+% The following commands are used for tagged output and should be
+% invisible to TeX
+\providecommand\bibfield[2]{#2}
+\providecommand\bibinfo[2]{#2}
+\providecommand\natexlab[1]{#1}
+\providecommand\showeprint[2][]{arXiv:#2}
+\makeatletter
+\@ifundefined{NAT@parse@date}{}{\let\NAT@parse@date@orig\NAT@parse@date}
+\@ifundefined{NAT@parse@date}{}{\def\NAT@parse@date#1#2#3#4#5#6@@{\NAT@parse@date@orig#1#2#3#4#5#6@@\def\NAT@tempyear{0000}\def\NAT@tempexlab{{?}}\ifx\NAT@year\NAT@tempyear\ifx\NAT@exlab\NAT@tempexlab\def\NAT@date{[n.\,d.]}\else\edef\NAT@date{[n.\,d.]\NAT@exlab}\fi\fi}}
+\makeatother
+
+\bibitem[Acar et~al\mbox{.}(2000)]%
+        {acar2000}
+\bibfield{author}{\bibinfo{person}{Umut~A. Acar}, \bibinfo{person}{Guy~E.
+  Blelloch}, {and} \bibinfo{person}{Robert~D. Blumofe}.}
+  \bibinfo{year}{2000}\natexlab{}.
+\newblock \showarticletitle{The Data Locality of Work Stealing}. In
+  \bibinfo{booktitle}{\emph{Proceedings of the 12th Annual ACM Symposium on
+  Parallel Algorithms and Architectures (SPAA)}}. \bibinfo{pages}{1--12}.
+\newblock
+\href{https://doi.org/10.1145/341800.341801}{doi:\nolinkurl{10.1145/341800.341801}}
+
+
+\bibitem[Amdahl(1967)]%
+        {amdahl1967}
+\bibfield{author}{\bibinfo{person}{Gene~M. Amdahl}.}
+  \bibinfo{year}{1967}\natexlab{}.
+\newblock \showarticletitle{Validity of the Single Processor Approach to
+  Achieving Large Scale Computing Capabilities}. In
+  \bibinfo{booktitle}{\emph{Proceedings of the AFIPS Spring Joint Computer
+  Conference}}. \bibinfo{pages}{483--485}.
+\newblock
+\href{https://doi.org/10.1145/1465482.1465560}{doi:\nolinkurl{10.1145/1465482.1465560}}
+
+
+\bibitem[Bender and Rabin(2002)]%
+        {bender2002}
+\bibfield{author}{\bibinfo{person}{Michael~A. Bender} {and}
+  \bibinfo{person}{Michael~O. Rabin}.} \bibinfo{year}{2002}\natexlab{}.
+\newblock \showarticletitle{Online Scheduling of Parallel Programs on
+  Heterogeneous Systems with Applications to {Cilk}}.
+\newblock \bibinfo{journal}{\emph{Theory of Computing Systems}}
+  \bibinfo{volume}{35}, \bibinfo{number}{3} (\bibinfo{year}{2002}),
+  \bibinfo{pages}{289--304}.
+\newblock
+
+
+\bibitem[Blumofe and Leiserson(1999)]%
+        {blumofe1999}
+\bibfield{author}{\bibinfo{person}{Robert~D. Blumofe} {and}
+  \bibinfo{person}{Charles~E. Leiserson}.} \bibinfo{year}{1999}\natexlab{}.
+\newblock \showarticletitle{Scheduling Multithreaded Computations by Work
+  Stealing}.
+\newblock \bibinfo{journal}{\emph{J. ACM}} \bibinfo{volume}{46},
+  \bibinfo{number}{5} (\bibinfo{year}{1999}), \bibinfo{pages}{720--748}.
+\newblock
+\href{https://doi.org/10.1145/324133.324234}{doi:\nolinkurl{10.1145/324133.324234}}
+
+
+\bibitem[Chase and Lev(2005)]%
+        {chase2005}
+\bibfield{author}{\bibinfo{person}{David Chase} {and} \bibinfo{person}{Yossi
+  Lev}.} \bibinfo{year}{2005}\natexlab{}.
+\newblock \showarticletitle{Dynamic Circular Work-Stealing Deque}. In
+  \bibinfo{booktitle}{\emph{Proceedings of the 17th Annual ACM Symposium on
+  Parallelism in Algorithms and Architectures (SPAA)}}.
+  \bibinfo{pages}{21--28}.
+\newblock
+\href{https://doi.org/10.1145/1073970.1073974}{doi:\nolinkurl{10.1145/1073970.1073974}}
+
+
+\bibitem[Chronaki et~al\mbox{.}(2017)]%
+        {chronaki2017}
+\bibfield{author}{\bibinfo{person}{Georgia Chronaki},
+  \bibinfo{person}{Alejandro Rico}, \bibinfo{person}{Marc Casas},
+  \bibinfo{person}{Miquel Moret{\'o}}, \bibinfo{person}{Rosa~M. Badia},
+  \bibinfo{person}{Eduard Ayguad{\'e}}, {and} \bibinfo{person}{Jesus Labarta}.}
+  \bibinfo{year}{2017}\natexlab{}.
+\newblock \showarticletitle{Task Scheduling Techniques for Asymmetric
+  Multi-Core Systems}.
+\newblock \bibinfo{journal}{\emph{IEEE Transactions on Parallel and Distributed
+  Systems}} \bibinfo{volume}{28}, \bibinfo{number}{7} (\bibinfo{year}{2017}),
+  \bibinfo{pages}{2074--2087}.
+\newblock
+
+
+\bibitem[Cliff(1993)]%
+        {cliff1993}
+\bibfield{author}{\bibinfo{person}{Norman Cliff}.}
+  \bibinfo{year}{1993}\natexlab{}.
+\newblock \showarticletitle{Dominance Statistics: Ordinal Analyses to Answer
+  Ordinal Questions}.
+\newblock \bibinfo{journal}{\emph{Psychological Bulletin}}
+  \bibinfo{volume}{114}, \bibinfo{number}{3} (\bibinfo{year}{1993}),
+  \bibinfo{pages}{494--509}.
+\newblock
+\href{https://doi.org/10.1037/0033-2909.114.3.494}{doi:\nolinkurl{10.1037/0033-2909.114.3.494}}
+
+
+\bibitem[Efron and Tibshirani(1993)]%
+        {efron1993}
+\bibfield{author}{\bibinfo{person}{Bradley Efron} {and}
+  \bibinfo{person}{Robert~J. Tibshirani}.} \bibinfo{year}{1993}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{An Introduction to the Bootstrap}}.
+\newblock \bibinfo{publisher}{Chapman \& Hall}, \bibinfo{address}{New York}.
+\newblock
+
+
+\bibitem[Georges et~al\mbox{.}(2007)]%
+        {georges2007}
+\bibfield{author}{\bibinfo{person}{Andy Georges}, \bibinfo{person}{Dries
+  Buytaert}, {and} \bibinfo{person}{Lieven Eeckhout}.}
+  \bibinfo{year}{2007}\natexlab{}.
+\newblock \showarticletitle{Statistically Rigorous {Java} Performance
+  Evaluation}. In \bibinfo{booktitle}{\emph{Proceedings of the 22nd Annual ACM
+  SIGPLAN Conference on Object-Oriented Programming Systems and Applications
+  (OOPSLA)}}. \bibinfo{pages}{57--76}.
+\newblock
+\href{https://doi.org/10.1145/1297027.1297033}{doi:\nolinkurl{10.1145/1297027.1297033}}
+
+
+\bibitem[Hoefler and Belli(2015)]%
+        {hoefler2015}
+\bibfield{author}{\bibinfo{person}{Torsten Hoefler} {and}
+  \bibinfo{person}{Roberto Belli}.} \bibinfo{year}{2015}\natexlab{}.
+\newblock \showarticletitle{Scientific Benchmarking of Parallel Computing
+  Systems: Twelve Ways to Tell the Masses When Reporting Performance Results}.
+  In \bibinfo{booktitle}{\emph{Proceedings of the International Conference for
+  High Performance Computing, Networking, Storage and Analysis (SC)}}.
+  \bibinfo{pages}{73:1--73:12}.
+\newblock
+\href{https://doi.org/10.1145/2807591.2807644}{doi:\nolinkurl{10.1145/2807591.2807644}}
+
+
+\bibitem[Holm(1979)]%
+        {holm1979}
+\bibfield{author}{\bibinfo{person}{Sture Holm}.}
+  \bibinfo{year}{1979}\natexlab{}.
+\newblock \showarticletitle{A Simple Sequentially Rejective Multiple Test
+  Procedure}.
+\newblock \bibinfo{journal}{\emph{Scandinavian Journal of Statistics}}
+  \bibinfo{volume}{6}, \bibinfo{number}{2} (\bibinfo{year}{1979}),
+  \bibinfo{pages}{65--70}.
+\newblock
+
+
+\bibitem[Mann and Whitney(1947)]%
+        {mann1947}
+\bibfield{author}{\bibinfo{person}{Henry~B. Mann} {and}
+  \bibinfo{person}{Donald~R. Whitney}.} \bibinfo{year}{1947}\natexlab{}.
+\newblock \showarticletitle{On a Test of Whether One of Two Random Variables Is
+  Stochastically Larger than the Other}.
+\newblock \bibinfo{journal}{\emph{The Annals of Mathematical Statistics}}
+  \bibinfo{volume}{18}, \bibinfo{number}{1} (\bibinfo{year}{1947}),
+  \bibinfo{pages}{50--60}.
+\newblock
+\href{https://doi.org/10.1214/aoms/1177730491}{doi:\nolinkurl{10.1214/aoms/1177730491}}
+
+
+\bibitem[Marr et~al\mbox{.}(2002)]%
+        {marr2002}
+\bibfield{author}{\bibinfo{person}{Deborah~T. Marr}, \bibinfo{person}{Frank
+  Binns}, \bibinfo{person}{David~L. Hill}, \bibinfo{person}{Glenn Hinton},
+  \bibinfo{person}{David~A. Koufaty}, \bibinfo{person}{J.~Alan Miller}, {and}
+  \bibinfo{person}{Michael Upton}.} \bibinfo{year}{2002}\natexlab{}.
+\newblock \showarticletitle{Hyper-Threading Technology Architecture and
+  Microarchitecture}.
+\newblock \bibinfo{journal}{\emph{Intel Technology Journal}}
+  \bibinfo{volume}{6}, \bibinfo{number}{1} (\bibinfo{year}{2002}),
+  \bibinfo{pages}{4--15}.
+\newblock
+
+
+\bibitem[{Node.js Contributors}(2026)]%
+        {nodeworkers}
+\bibfield{author}{\bibinfo{person}{{Node.js Contributors}}.}
+  \bibinfo{year}{2026}\natexlab{}.
+\newblock \bibinfo{title}{Worker Threads}.
+\newblock
+  \bibinfo{howpublished}{\url{https://nodejs.org/api/worker_threads.html}}.
+\newblock
+\newblock
+\shownote{Node.js documentation}.
+
+
+\bibitem[{Pok{\'e}mon Showdown Contributors}(2026)]%
+        {showdown}
+\bibfield{author}{\bibinfo{person}{{Pok{\'e}mon Showdown Contributors}}.}
+  \bibinfo{year}{2026}\natexlab{}.
+\newblock \bibinfo{title}{Pok{\'e}mon Showdown}.
+\newblock \bibinfo{howpublished}{\url{https://pokemonshowdown.com/}}.
+\newblock
+\newblock
+\shownote{Version 0.11.11}.
+
+
+\end{thebibliography}
