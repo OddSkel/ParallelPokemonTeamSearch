@@ -1,0 +1,277 @@
+%%
+%% Final paper for the PPC project (FCUL). Based on the course template (acmart, sigplan).
+%%
+\documentclass[sigplan]{acmart}
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{./}{./figures/}{../results/figures/}{../parallel-pokemon-team-optimizer/results/figures/}}
+
+\begin{document}
+	
+	\title{Work-Stealing vs.\ Fixed Partitioning on a Hybrid CPU: \\ A Master--Worker Pok\'emon Team Search in Node.js}
+	
+	\author{Manuel Leit\~ao}
+	\affiliation{%
+		\institution{
+			Programa\c{c}\~ao Paralela e Concorrente \\
+			Mestrado em Engenharia Inform\'atica \\
+			Faculdade de Ci\^encias, Universidade de Lisboa}
+		\country{Portugal}
+	}
+	\email{fc59809@alunos.ciencias.ulisboa.pt}
+	
+	\begin{abstract}
+		We measured whether dynamic scheduling (master-mediated work-stealing) beats a fixed block partition when a genetic algorithm scores Pok\'emon teams with the Pok\'emon Showdown simulator on worker threads, and how both behave on a hybrid Intel Core i7-13620H (P-cores, E-cores, SMT).
+		Across 580 runs, the speedup saturates at about $2.6$--$2.7\times$ from 6 threads on, for both schedulers. Fixed partitioning takes only about 2--3\% longer than work-stealing at 6--12 threads, and the gap does not grow with thread count. The ceiling is explained by the cost of each battle rising with the number of active workers, not by load imbalance. These results matter for anyone choosing between a simple static split and a more complex scheduler on a laptop-class hybrid CPU.
+	\end{abstract}
+	
+	\pagestyle{plain}
+	\maketitle
+	
+	\section{Introduction}
+	
+	\noindent\textbf{Motivation.}
+	Search and simulation workloads evaluate many candidates whose cost varies, and most developers now run them on hybrid CPUs where cores differ in speed and some share an execution core through SMT.
+	Classical work-stealing theory provides strong guarantees for well-structured parallel computations~\cite{blumofe1999}. In practice, whether dynamic scheduling outperforms a static split when task costs are irregular and workers are uneven depends on the workload and scheduling overhead. Whether that advantage is large enough to justify the extra complexity on a typical machine is an empirical question whose answer should come from measurements.
+	
+	\medskip
+	\noindent\textbf{Research questions.}
+	\textbf{RQ1.} Does work-stealing achieve a higher speedup than fixed partitioning for the team-evaluation workload as threads grow?
+	\textbf{H1:} yes, and the gap widens with thread count because fixed blocks leave workers idle at the end of each generation. For this study, H1 is operationally considered refuted if the 95\% confidence intervals of the median speedups overlap at eight or more threads. This is a pre-specified decision criterion, not a formal test of statistical equivalence.
+	\textbf{RQ2.} Does moving threads from P-cores onto E-cores and SMT siblings hurt fixed partitioning more than work-stealing?
+	\textbf{H2:} yes, because slower workers become stragglers under fixed blocks. H2 is refuted if both schedulers lose the same relative efficiency beyond 6 threads.
+	
+	\medskip
+	\noindent\textbf{Contributions.} (i) A measurement harness around the Pok\'emon Showdown simulator~\cite{showdown} with a sequential baseline and two parallel schedulers that execute exactly the same battles; (ii) 580 timed runs on a hybrid CPU with controlled core classes; (iii) an analysis with effect sizes and multiplicity-corrected tests. The rest of the paper presents related work (Sec.~\ref{sec:related}), the methodology (Sec.~\ref{sec:method}), results (Sec.~\ref{sec:results}), their analysis (Sec.~\ref{sec:analysis}), threats to validity (Sec.~\ref{sec:threats}) and conclusions (Sec.~\ref{sec:conclusion}).
+	
+	\section{Related Work}\label{sec:related}
+	
+	Classical work-stealing theory focuses on fully strict computations, as in the theoretical guarantees established by Blumofe and Leiserson~\cite{blumofe1999}. Practical deque implementations, such as the one proposed by Chase and Lev~\cite{chase2005}, provide mechanisms for distributing tasks among workers within a shared runtime; work-stealing can also introduce data locality costs~\cite{acar2000}. Our workload differs: tasks are independent, coarse-grained (tens of milliseconds), and dispatched across JavaScript worker threads that communicate through messages~\cite{nodeworkers}. This changes the cost balance between dynamic stealing and static assignment. The cited benchmarking study examines Java; we use it as methodological context for performance variability in managed runtimes, not as evidence about Node.js or V8 specifically. Since Node.js relies on the V8 managed runtime, such variability is also relevant to our measurements.
+	
+	For heterogeneous hardware, scheduling strategies have been adapted to account for processors with different execution speeds~\cite{bender2002}. Dynamic task scheduling has also been evaluated on real asymmetric multicore systems, with reported gains of up to $1.45\times$ over a baseline~\cite{chronaki2017}. SMT allows two hardware threads to share the execution resources of one physical core~\cite{marr2002}, so its throughput benefit depends on the workload. We measure these effects on a modern Intel hybrid processor using a complex, allocation-heavy workload rather than a microbenchmark.
+	
+	Regarding methodology, we follow established benchmarking guidelines, reporting medians with confidence intervals, controlling warm-up and execution order, and including effect sizes~\cite{hoefler2015}. Amdahl's law~\cite{amdahl1967} provides the theoretical framework for interpreting the speedup limits observed in our experiments.
+	
+	\medskip
+	\noindent\textbf{What this study adds.} The cited scheduling results are mostly asymptotic bounds or runtime-level studies. We contribute a measured comparison, with effect sizes and corrected tests, of a static split against a dynamic scheduler for a real, irregular workload, on a current hybrid laptop CPU where the core class and SMT use are controlled. Negative or small results are part of the answer: they say how much scheduler complexity this class of workload deserves.
+	
+	\section{Methodology}\label{sec:method}
+	
+	\subsection{System under study}
+	The main thread (master) runs a genetic algorithm (GA) that searches for a team that beats a fixed opponent team. Population 24, 8 generations, tournament size 3, 2 elites, crossover probability 0.9. Each generation scores 24 teams $\times$ 1 opponent $\times$ $K{=}4$ battles $=96$ battles, and the 8 generations execute exactly 768 battles. A battle is the elementary task: two teams controlled by Showdown's \texttt{RandomPlayerAI} play in format \texttt{gen9customgame} (limit of 300 turns, 32.5 turns on average). Seeds depend only on (base seed, generation, opponent, battle index), never on who executes the task, so all 580 runs play the same battles: the mean turns per battle (32.49) and the best fitness (1.0) are identical in every run. Only the schedule changes.
+	
+	\textbf{Workload.} Each sequential baseline uses the process affinity mask of its corresponding core class and a single worker. With the all-CPU mask, the median battle takes 23.5\,ms (24.9\,ms in the P class, 43.9\,ms in the E class); the coefficient of variation of the per-battle time is 0.30 and the slowest battle is 2.6 times the median, so costs are irregular but not extremely skewed. The mean is 5\% above the median because of a tail of long battles.
+	
+	\textbf{Schedulers.} \emph{seq} runs all battles on one thread. \emph{fixed} (static) splits the generation's battles into $t$ contiguous blocks, one per worker, sent as a single message. \emph{steal} (dynamic) starts from the same partition but the master hands out one battle at a time, and a worker whose queue is empty takes half of the largest queue of the others. This is \emph{master-mediated} work-stealing, not the lock-free shared-memory deques of the classic formulation~\cite{chase2005}; each dispatched battle costs one message round trip.
+	
+	\subsection{Variables}
+	\textbf{Independent:} scheduler (seq, fixed, steal); threads $t\in\{1,2,\allowbreak 4,6,\allowbreak 8,10,\allowbreak 12,16\}$; and core class, set with a process affinity mask (Node cannot pin threads): \emph{all} 16 logical CPUs; \emph{P} 6 P-cores with SMT (12 CPUs); \emph{P1} 6 P-cores, one logical CPU each; \emph{E} 4 E-cores (no SMT); and, with $t{=}2$, \emph{SMT} (two siblings of one P-core) versus \emph{NOSMT} (two different P-cores). Thread counts per class are limited to what the class provides plus some oversubscription (e.g.\ $t\le 12$ in P1, $t\le 8$ in E). 
+	\textbf{Dependent:} wall-clock time of the GA (\texttt{process.hrtime.bigint}, excluding process start-up and warm-up), speedup $S=\tilde T_{seq}/\tilde T$ (medians, same class), utilisation $u=\overline{\text{busy}}/T_{eval}$, and the median duration of one battle inside a worker.
+	We also report the worker busy-time imbalance ratio $I=B_{\max}/\overline{B}$, where $B_{\max}$ is the largest accumulated busy time among the workers in a run and $\overline{B}$ is the arithmetic mean of their accumulated busy times. $I=1$ indicates equal busy times; larger values indicate greater imbalance. Reported values are medians across the 10 repetitions.
+	\textbf{Constant:} Showdown version and format, opponent, seed, population, Node flags, one warm-up evaluation per process, no foreground applications.
+	
+	\begin{table}[t]
+		\caption{Experimental matrix: threads per core class (10 repetitions per scheduler and thread count; \emph{seq} only with 1 thread). Total 580 runs.}
+		\label{tab:matrix}
+		\footnotesize
+		\setlength{\tabcolsep}{3pt}
+		\begin{tabular}{@{}l l l r@{}}
+			\toprule
+			class & mask (CPUs) & threads & runs \\
+			\midrule
+			all & 0xffff (16) & 1,2,4,6,8,10,12,16 & 170 \\
+			P & 0x0fff (12, SMT) & 1,2,4,6,8,10,12 & 150 \\
+			P1 & 0x0555 (6) & 1,2,4,6,8,12 & 130 \\
+			E & 0xf000 (4) & 1,2,4,8 & 90 \\
+			SMT, NOSMT & 0x0003, 0x0005 & 2 & 20, 20 \\
+			\bottomrule
+		\end{tabular}
+	\end{table}
+	
+	\subsection{Experimental setup}
+	Asus Vivobook, Intel Core i7-13620H (6 P-cores with SMT, 4 E-cores, 16 logical CPUs), Windows 11, Node.js v24.21.0, Pok\'emon Showdown v0.11.11. Affinity was applied per run with \texttt{start /affinity}. Each point was repeated \textbf{10} times; this is a compromise to complete 580 runs within the available time. For most points of \emph{all}, this sample size gives run-time 95\% CIs of about $\pm$1--2\% and can reveal relatively consistent differences of the size observed below. However, with only 10 repetitions, small effects are harder to detect, especially in the noisier \emph{P} class; non-significant results there should therefore not be interpreted as evidence that the schedulers are equivalent. To spread thermal drift over all schedulers, each repetition runs all points of a class in a shuffled order (fixed order seed), with 15 s of cooldown between runs. Code, raw JSON, and the analysis script are available in the \textbf{project repository}: \url{https://github.com/OddSkel/ParallelPokemonTeamSearch}.
+	
+	\subsection{Statistics}
+	We report medians with percentile-bootstrap 95\% CIs (10\,000 resamples)~\cite{efron1993}, also for ratios of medians. For a direct fixed-vs-steal comparison at each thread count we use the two-sided Mann--Whitney $U$ test~\cite{mann1947} (unpaired, $n{=}10$ per group, no normality assumption because run times are right-skewed with outliers), Cliff's $\delta$~\cite{cliff1993} as effect size ($\delta{=}{+}1$: every fixed run slower than every steal run), and Holm's correction~\cite{holm1979} across the 25 fixed-vs-steal comparisons (Tab.~\ref{tab:h1} and the other classes). Because H1's pre-specified criterion compares speedup CIs, it inherits the sequential baseline's noise (3--7\%), which can mask 2--3\% differences; the direct comparison is therefore a complement, not a replacement. For H2 we compare $R=T(t)/T(6)$ per scheduler and bootstrap the difference $R_{fixed}-R_{steal}$ (10\,000 resamples); H2 predicts a positive difference whose CI excludes 0.
+	
+	\section{Results}\label{sec:results}
+	
+	
+	
+	\textbf{Scaling (RQ1).} Both schedulers scale well up to 4 threads ($2.35\times$ fixed, $2.37\times$ steal) and then saturate (Fig.~\ref{fig:speedup}). The best medians are $2.69\times$ (steal, 12 threads, 95\% CI [2.58, 2.78]) and $2.62\times$ (fixed, 12 threads, [2.51, 2.70]); with 16 threads both fall slightly ($2.54\times$ and $2.49\times$). The serial part of the master is below 1.5\% of the run time, so Amdahl's law does not explain the ceiling.
+	
+	\textbf{H1, proposal criterion.} Under the pre-specified overlap criterion, H1 is refuted: the 95\% confidence intervals of the median speedups overlap at eight or more threads in every core class (\emph{all}, \emph{P}, \emph{P1}, \emph{E}). For example, at 12 threads in \emph{all}, fixed has a CI of [2.51, 2.70], while steal has [2.58, 2.78]. This criterion does not establish statistical equivalence; the direct run-time comparisons provide a complementary assessment of the scheduler difference.
+	
+	\textbf{H1, direct comparison.} Table~\ref{tab:h1} compares run times directly. From 6 to 12 threads fixed takes 1.9--3.2\% longer than steal, with large effect sizes ($\delta=0.74$--$1.00$), but the gap does not grow with threads, and at 16 threads it is not distinguishable ($p{=}0.39$). After Holm correction only 10 and 12 threads remain significant (adjusted $p=0.024$ and $0.005$). With one thread, steal takes 3.0\% longer than fixed (ratio 0.971; unadjusted $p=0.045$; adjusted $0.77$). This matches a dispatch cost of about 0.7\,ms per battle: $0.7\,\text{ms}\times768\approx0.54\,\text{s}$, or about 3\% of an 18.9\,s run.
+	
+	The other classes are not uniformly in favour of stealing. In class \emph{P} with 2 threads, steal takes 14.7\% longer than fixed (ratio 0.872, 95\% CI [0.807, 0.971]), and in class \emph{E} with 1 thread, steal takes 1.8\% longer than fixed (ratio 0.9827, 95\% CI [0.975, 0.998]). These effects are unadjusted: $p=0.011$ and $0.009$, $p_{adj}=0.22$ and $0.18$, so neither survives Holm correction. At these small thread counts steal loses because every one of the 768 battles pays a message round trip and there are too few workers to hide that dispatch cost. The same 0.54\,s is about 1.5\% of the 35.1\,s \emph{E} run, close to the observed 1.8\%. In \emph{P} with 2 threads the penalty is larger than dispatch alone predicts, but \emph{P} is the noisiest class (max run up to $1.7\times$ the median), so we treat 14.7\% as an upper bound rather than a precise dispatch estimate. In the opposite direction, only \emph{P1} with 4 threads survives correction (ratio 1.023, $p_{adj}=0.03$). Fig.~\ref{fig:runtime} shows the run-time distributions. At 12 threads in \emph{all}, the steal scheduler performs only about 43 stealing events per run (about 5 per generation), and the median worker busy-time imbalance ratio ($I=B_{\max}/\overline{B}$) is 1.018 for steal against 1.054 for fixed, indicating more even distribution of busy time under work-stealing. Sensitivity: excluding the first 7 executions of \emph{all} (cold system, see Sec.~\ref{sec:threats}) gives fixed/steal ratios of 1.019--1.035 at 6--12 threads. The Mann--Whitney $p$-values are unadjusted ($p=0.00028$--$0.00101$); after Holm correction across the same 25 fixed-vs-steal comparisons used in the main analysis, all four remain significant ($p_{adj}=0.007$--$0.022$).
+	
+	\begin{table}[t]
+		\caption{Fixed vs.\ steal, all CPUs: median run time, ratio of medians (fixed/steal, $>1$ means steal is faster) with 95\% CI, Cliff's $\delta$, Mann--Whitney $p$ and Holm-adjusted $p$ (25 tests).}
+		\label{tab:h1}
+		\footnotesize
+		\setlength{\tabcolsep}{2.5pt}
+		\begin{tabular}{@{}r r r l r r r@{}}
+			\toprule
+			$t$ & fixed (s) & steal (s) & ratio [95\% CI] & $\delta$ & $p$ & $p_{adj}$ \\
+			\midrule
+			1 & 18.86 & 19.43 & 0.971 [0.955, 1.000] & -0.54 & 0.045 & 0.768 \\
+			2 & 11.26 & 11.19 & 1.007 [0.965, 1.036] & +0.02 & 0.970 & 1.000 \\
+			4 & 8.10 & 8.04 & 1.008 [0.994, 1.028] & +0.34 & 0.212 & 1.000 \\
+			6 & 7.32 & 7.09 & 1.032 [1.021, 1.043] & +0.74 & 0.006 & 0.122 \\
+			8 & 7.40 & 7.22 & 1.026 [1.008, 1.040] & +0.76 & 0.005 & 0.101 \\
+			10 & 7.36 & 7.22 & 1.019 [1.012, 1.030] & +0.88 & 0.001 & 0.024 \\
+			12 & 7.29 & 7.08 & 1.029 [1.023, 1.038] & +1.00 & $<$0.001 & 0.005 \\
+			16 & 7.65 & 7.52 & 1.018 [0.914, 1.035] & +0.24 & 0.385 & 1.000 \\
+			\bottomrule
+		\end{tabular}
+	\end{table}
+	
+	\begin{table}[t]
+		\caption{Complete speedup and utilisation results over the sequential run of the same class (median [95\% CI]), by core class, scheduler and thread count. The \emph{SMT} and \emph{NOSMT} configurations are excluded because they have no same-class sequential baseline.}
+		\label{tab:speedup}
+		\footnotesize
+		\setlength{\tabcolsep}{2.5pt}
+		\begin{tabular}{@{}l r l l r r@{}}
+			\toprule
+			class & $t$ & fixed $S$ & steal $S$ & $u_{fixed}$ & $u_{steal}$ \\
+			\midrule
+			all & 1 & 1.01 [0.97, 1.05] & 0.98 [0.94, 1.02] & 1.00 & 0.99 \\
+			all & 2 & 1.69 [1.61, 1.76] & 1.70 [1.60, 1.77] & 0.98 & 0.98 \\
+			all & 4 & 2.35 [2.25, 2.44] & 2.37 [2.27, 2.46] & 0.95 & 0.98 \\
+			all & 6 & 2.61 [2.49, 2.70] & 2.69 [2.58, 2.78] & 0.91 & 0.97 \\
+			all & 8 & 2.58 [2.45, 2.68] & 2.64 [2.53, 2.73] & 0.90 & 0.96 \\
+			all & 10 & 2.59 [2.48, 2.67] & 2.64 [2.53, 2.73] & 0.90 & 0.95 \\
+			all & 12 & 2.62 [2.51, 2.70] & 2.69 [2.58, 2.78] & 0.89 & 0.94 \\
+			all & 16 & 2.49 [2.38, 2.59] & 2.54 [2.27, 2.62] & 0.85 & 0.90 \\
+			P & 1 & 0.99 [0.90, 1.04] & 0.98 [0.89, 1.02] & 1.00 & 0.99 \\
+			P & 2 & 1.71 [1.60, 1.76] & 1.49 [1.34, 1.66] & 0.98 & 0.99 \\
+			P & 4 & 2.40 [2.16, 2.44] & 2.27 [1.94, 2.44] & 0.94 & 0.98 \\
+			P & 6 & 2.57 [2.19, 2.62] & 2.61 [2.34, 2.65] & 0.93 & 0.97 \\
+			P & 8 & 2.44 [1.90, 2.58] & 2.48 [2.05, 2.66] & 0.92 & 0.96 \\
+			P & 10 & 2.52 [1.91, 2.60] & 2.57 [1.94, 2.63] & 0.90 & 0.95 \\
+			P & 12 & 2.01 [1.85, 2.16] & 2.23 [1.88, 2.54] & 0.88 & 0.95 \\
+			P1 & 1 & 0.98 [0.93, 1.05] & 0.98 [0.96, 1.03] & 1.00 & 0.99 \\
+			P1 & 2 & 1.74 [1.64, 1.82] & 1.70 [1.65, 1.78] & 0.98 & 0.99 \\
+			P1 & 4 & 2.42 [2.36, 2.54] & 2.47 [2.42, 2.59] & 0.95 & 0.98 \\
+			P1 & 6 & 2.62 [2.56, 2.75] & 2.68 [2.61, 2.81] & 0.90 & 0.95 \\
+			P1 & 8 & 2.41 [2.36, 2.53] & 2.47 [2.35, 2.58] & 0.83 & 0.92 \\
+			P1 & 12 & 2.23 [2.07, 2.35] & 2.24 [2.09, 2.32] & 0.80 & 0.86 \\
+			E & 1 & 1.02 [1.00, 1.02] & 1.00 [0.99, 1.01] & 1.00 & 0.99 \\
+			E & 2 & 1.80 [1.79, 1.82] & 1.81 [1.78, 1.82] & 0.98 & 0.99 \\
+			E & 4 & 2.52 [2.39, 2.59] & 2.58 [2.45, 2.67] & 0.95 & 0.96 \\
+			E & 8 & 2.32 [2.18, 2.39] & 2.33 [2.23, 2.40] & 0.93 & 0.83 \\
+			\bottomrule
+		\end{tabular}
+	\end{table}
+	
+	
+	\textbf{Core classes (RQ2).} Fig.~\ref{fig:masks} compares the speedup distributions across the \emph{all}, \emph{P}, \emph{P1} and \emph{E} core classes. The sequential GA run takes 1.76$\times$ longer on the E-core class than on the P-core class (35.6\,s vs.\ 20.2\,s). With 4 E-cores the speedup is $2.52\times$ (fixed) and $2.58\times$ (steal), about the same as P-cores with 4 threads ($2.40\times$ and $2.27\times$, own baseline). For the main H2 comparison, we use the slowdown $R=T(t)/T(6)$ of the two schedulers (equivalent to comparing relative efficiency, since the factor $6/t$ cancels). In \emph{all}, going from 6 to 16 threads costs fixed $+4.5\%$ and steal $+6.0\%$; $R_{fixed}-R_{steal}=-0.015$ with CI $[-0.139, +0.006]$. In \emph{P1} (6 to 12 threads) the difference is $-0.024$ [$-0.101$, $0.072$]. In \emph{P} the direction matches H2 (fixed $+27.6\%$, steal $+16.8\%$) but the CI of the difference, $[-0.174, 0.309]$, includes 0. The additional comparisons for E-cores and SMT use different reference conditions. In \emph{E}, increasing the worker count from 4 to 8 yields relative slowdowns of 1.088 for fixed and 1.106 for steal, with a difference of $-0.018$ (95\% CI $[-0.120, 0.070]$). Comparing two SMT siblings against two distinct P-cores gives relative slowdowns of 1.451 and 1.484, respectively, with a difference of $-0.032$ (95\% CI $[-0.133, 0.077]$). Both intervals include zero, and neither comparison shows the predicted greater slowdown for fixed partitioning. These comparisons provide complementary evidence rather than direct extensions of the 6-thread analysis. None of the tested differences has a 95\% CI excluding 0, so \textbf{H2 is not supported}.
+	
+	\begin{table}[t]
+		\caption{H2: relative slowdown ratios ($R$) for each scheduler and the difference $R_{fixed}-R_{steal}$ with bootstrap 95\% CI. Positive differences favour H2. Comparisons use 6 threads as the reference where available; E compares 4 to 8 threads, while SMT compares two SMT siblings against two distinct P-cores.}
+		\label{tab:h2}
+		\footnotesize
+		\setlength{\tabcolsep}{3pt}
+		\begin{tabular}{@{}l l r r l@{}}
+			\toprule
+			class & comparison & $R_{fixed}$ & $R_{steal}$ & difference [95\% CI] \\
+			\midrule
+			all & 6$\to$8 & 1.011 & 1.018 & -0.006 [-0.028, +0.013] \\
+			all & 6$\to$10 & 1.006 & 1.018 & -0.011 [-0.026, +0.002] \\
+			all & 6$\to$12 & 0.996 & 0.998 & -0.003 [-0.016, +0.011] \\
+			all & 6$\to$16 & 1.045 & 1.060 & -0.015 [-0.139, +0.006] \\
+			P & 6$\to$8 & 1.052 & 1.054 & -0.002 [-0.239, +0.277] \\
+			P & 6$\to$10 & 1.018 & 1.016 & +0.002 [-0.305, +0.256] \\
+			P & 6$\to$12 & 1.276 & 1.168 & +0.108 [-0.174, +0.309] \\
+			P1 & 6$\to$8 & 1.086 & 1.084 & +0.002 [-0.047, +0.026] \\
+			P1 & 6$\to$12 & 1.172 & 1.196 & -0.024 [-0.101, +0.072] \\
+			E & 4$\to$8 & 1.088 & 1.106 & -0.018 [-0.120, +0.070] \\
+			SMT & NOSMT$\to$SMT & 1.451 & 1.484 & -0.032 [-0.133, +0.077] \\
+			\bottomrule
+		\end{tabular}
+	\end{table}
+	
+	
+	\textbf{SMT.} Two threads on the two siblings of one P-core take 20.3\,s (fixed) and 20.5\,s (steal), the same as one thread alone (20.2\,s; $p=0.14$, both schedulers pooled): SMT gives no throughput gain here. Two threads on two different P-cores take 14.0\,s (fixed) and 13.8\,s (steal): SMT is $1.45\times$ and $1.48\times$ slower ($\delta=1.00$, $p<0.001$ in both; Fig.~\ref{fig:smt}).
+	
+	
+	\section{Analysis and Discussion}\label{sec:analysis}
+	
+	\textbf{Why does speedup saturate?} Speedup can be approximately decomposed (up to baseline noise) as $S \approx t\cdot (c_1/c_t)\cdot u$, where $c_1$ is the median per-battle cost with one worker under the same affinity mask, $c_t$ is the corresponding median per-battle cost with $t$ workers, and $u$ is the mean worker utilisation during evaluation. This is an approximate accounting identity: it combines the measured median battle costs with average utilisation, and is not an exact model of every run. For fixed with 6 threads, $6\times(23.3/48.0)\times 0.914 = 2.66$ (measured $2.61$); with 12 threads, $12\times(23.3/95.3)\times0.890=2.61$ (measured $2.62$). In \emph{all}, the utilisation stays at 0.85--0.98 (Fig.~\ref{fig:util}), so workers are rarely idle; what changes is that the \emph{same battle gets 2--5.5 times slower} as more workers run (Fig.~\ref{fig:cost}), even though there are free logical CPUs. A shared resource limits all cores: shared power or thermal budget (lower clocks with more active cores), memory bandwidth or L3, or garbage collection pressure from allocation-heavy simulation. Our data cannot separate these. The thermal/power explanation is consistent with the cold-start effect (Sec.~\ref{sec:threats}): the first runs were up to 36\% faster at the same thread count. We did not log frequency, so we treat this as a hypothesis.
+	
+	
+	\textbf{Why is the gain from work-stealing small?} Battle costs vary (CV $\approx 0.3$--0.4), but each worker still runs $96/t$ battles per generation (8 at 12 threads), and block sums even out. Fixed leaves 11\% of the worker time idle at 12 threads ($u=0.89$) and steal 6\% ($u=0.94$): stealing recovers about 5 points of capacity. The approximately 3\% overhead observed with one thread provides a useful reference for the dispatch cost, although this cost may vary with the number of active workers because of master-thread contention and message handling. So the benefit is real but of the same order as its price when tasks are $\sim$25--100\,ms and the scheduler is a single master thread. Stealing would pay more with a more skewed workload, or with a cheaper dispatch.
+	
+	\textbf{Hybrid cores and SMT.} Beyond the small-thread regime, the scheduler ranking does not depend on the core class: the gap between slow and fast workers (E vs.\ P) is a constant factor for the whole run, and the number of battles per worker is large enough that both schedulers adapt: the fixed one because most blocks are similar in size, and the steal one because it has little to correct. SMT siblings share the execution core of a CPU-bound, branchy workload, so adding a sibling brings nothing, and it actively hurts when a second physical core is available. In \emph{E} with 8 threads, utilisation is lower under work-stealing ($u_{steal}=0.83$) than under fixed partitioning ($u_{fixed}=0.93$); because workers are oversubscribed and busy time is measured in wall-clock time, this metric also reflects time descheduled by the OS, not just useful CPU activity. In \emph{P} with 12 threads, fixed took 15\% longer than with the \emph{P1} mask (12 threads time-sliced on one logical CPU per core, i.e.\ no SMT; $p=0.012$ (unadjusted), $\delta=+0.66$, with \emph{P} taking longer); with steal the difference is not significant. We note this with caution because \emph{P} is a noisy class. In practice, on this machine, using one thread per physical P-core (or all cores up to 6--12 threads) captures nearly all the available speedup, and the choice of scheduler is a second-order concern.
+	
+	\section{Threats to Validity}\label{sec:threats}
+	
+	\textbf{Single machine, single workload instance.} All runs share one seed, one opponent and one population, so the 10 repetitions measure timing noise, not workload variability. Results hold for this laptop and this task-cost distribution (CV $\approx 0.3$--$0.4$); a more skewed workload may favour stealing more.
+	\textbf{Thermal drift and the first runs.} The first 7 executions of \emph{all} were 7.7--36\% faster than the median of their point (e.g.\ 4.7\,s vs.\ 7.3\,s at 6 threads). Medians and rank tests are robust to this, and the interleaved order spreads it across schedulers, but it shows that sustained clocks differ from cold ones, and our 15\,s cooldown was not enough to reset it.
+	\textbf{Affinity.} Node cannot pin worker threads, so the mask restricts the whole process (master, workers and V8 helper threads). The NOSMT mask includes CPU 0, which may handle more interrupts.
+	\textbf{Busy time is wall-clock,} not CPU time, so oversubscribed points (\emph{P1} above 6 threads and \emph{E} at 8 threads) include time descheduled by the OS.
+	\textbf{Stealing is master-mediated} and includes a message per battle; a lock-free shared-memory implementation would have different overhead.
+	\textbf{Small $n$ and multiple tests.} With $n{=}10$ some CIs are wide (class \emph{P}). Holm correction is conservative; unadjusted values are given in Tab.~\ref{tab:h1}.
+	\textbf{The GA is only a workload generator:} its best fitness saturates at 1.0 with $K{=}4$ battles, so we make no claim about search quality.
+	
+	\section{Conclusion}\label{sec:conclusion}
+	
+	\textbf{RQ1: no, not as hypothesised.} Fixed partitioning takes 2--3\% longer than work-stealing at 6--12 threads (significant after correction at 10 and 12), but the speedup CIs overlap at eight or more threads. Thus, H1 is refuted under the pre-specified overlap criterion, although this does not establish statistical equivalence. The direct comparisons show a small advantage for work-stealing at higher thread counts, but the gap does not widen consistently with thread count. In the few-thread regime the dispatch cost reverses the ranking: with one thread in \emph{all}, steal takes about 3\% longer than fixed (ratio 0.971, 95\% CI [0.955, 1.000]). The same cost is consistent with the \emph{P} (2 threads: 14.7\% longer) and \emph{E} (1 thread: 1.8\% longer) results, but only the \emph{all} magnitude is measured precisely; the other two are indicative, and none of these three comparisons survives Holm correction ($p_{adj}=0.77$, $0.22$ and $0.18$). \textbf{RQ2: no.} The slowdown comparisons in the \emph{all}, \emph{P} and \emph{P1} classes do not show a positive difference whose 95\% CI excludes zero. Additional comparisons for E-cores (4 to 8 threads) and SMT (two siblings versus two distinct P-cores) also provide no support for H2: both estimated differences are negative, and their confidence intervals include zero. However, these additional comparisons use different reference conditions and should be interpreted as complementary evidence rather than direct extensions of the 6-thread analysis. The \emph{P} class remains too noisy to exclude a moderate effect. Both schedulers saturate near $2.6$--$2.7\times$ because each battle gets slower as more workers run, and SMT siblings add no throughput.
+	
+	\medskip
+	\noindent\textbf{Use of AI tools.} Claude (Anthropic) and Big Pickle, accessed through OpenCode, were used to assist with code development and code analysis. ChatGPT (OpenAI) was used to support the analysis and help in the writing of this report. 
+	
+	\clearpage
+	% Figures collected at the end of the paper, before the references.
+	\begin{figure}[!htbp]
+		\centering
+		\includegraphics[width=\columnwidth]{fig02_speedup_all.pdf}
+		\caption{All 16 logical CPUs, $n{=}10$ per point. Speedup over \emph{seq} (medians with 95\% bootstrap CIs) saturates at about $2.6$--$2.7\times$ from 6 threads. The first seven executions of this class were cold; the outliers above $3.0\times$ are clipped, so the $y$-axis starts at 0.90.}
+		\label{fig:speedup}
+	\end{figure}
+	
+	\begin{figure}[!htbp]
+		\centering
+		\includegraphics[width=\columnwidth]{fig03_battle_cost_all.pdf}
+		\caption{All 16 logical CPUs. Median cost of one battle inside a worker (boxes with individual runs; $n{=}10$). It grows from 23\,ms at one thread to 130\,ms at 16 threads. The $y$-axis is truncated at the bottom.}
+		\label{fig:cost}
+	\end{figure}
+	
+	\begin{figure}[!htbp]
+		\centering
+		\includegraphics[width=\columnwidth]{fig01_runtime_all.pdf}
+		\caption{Run time of the GA on all 16 logical CPUs ($n{=}10$ per point). The low outliers are the first runs of the session, when the laptop was cold. The $y$-axis is truncated at the bottom.}
+		\label{fig:runtime}
+	\end{figure}
+	
+	\begin{figure*}[!t]
+		\centering
+		\includegraphics[width=\textwidth]{fig05_speedup_masks.pdf}
+		\caption{Speedup over the sequential run of the same class, by core class and scheduler (boxes with individual runs; $n{=}10$). The \emph{P1} panel marks oversubscription above 6 threads. The $y$-axis starts at 0.85, and the cold-start outliers in the \emph{all} panel are clipped above $3.0\times$.}
+		\label{fig:masks}
+	\end{figure*}
+	
+	\begin{figure}[!htbp]
+		\centering
+		\includegraphics[width=\columnwidth]{fig06_smt_vs_nosmt.pdf}
+		\caption{Two threads on SMT siblings versus two distinct P-cores ($n{=}10$). SMT is about $1.46\times$ slower overall. The $y$-axis is truncated at the bottom.}
+		\label{fig:smt}
+	\end{figure}
+	
+	\begin{figure}[!htbp]
+		\centering
+		\includegraphics[width=\columnwidth]{fig04_utilization_all.pdf}
+		\caption{All 16 logical CPUs. Utilisation (mean busy time / evaluation time) by scheduler and thread count ($n{=}10$). Work-stealing keeps workers busier in this class. The $y$-axis starts at 0.80.}
+		\label{fig:util}
+	\end{figure}
+	
+	\clearpage
+	
+	\bibliographystyle{ACM-Reference-Format}
+	\bibliography{refs}
+	
+\end{document}

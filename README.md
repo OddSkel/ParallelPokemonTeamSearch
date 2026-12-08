@@ -1,88 +1,70 @@
 # Parallel Pokémon Team Optimizer
 
-Implementação em Node.js/TypeScript de um algoritmo genético (GA) que avalia equipas de Pokémon com o simulador Pokémon Showdown. O programa compara três escalonadores:
+A Node.js/TypeScript implementation of a genetic algorithm (GA) that evaluates Pokémon teams using the Pokémon Showdown simulator. The project compares three scheduling strategies:
 
-- `seq`: avaliação sequencial, usada como linha de base;
-- `fixed`: partição estática em blocos contíguos, um por worker;
-- `steal`: work-stealing mediado pelo master, com uma batalha por mensagem.
+- `seq`: sequential evaluation, used as the baseline;
+- `fixed`: static partitioning of battles into contiguous blocks, one per worker;
+- `steal`: master-mediated work-stealing, dispatching one battle per message.
 
-O repositório inclui o harness de experiências, os resultados em bruto, o script de análise, os gráficos e o relatório final.
+The repository includes the experimental harness, raw data, analysis scripts, figures, and the final report.
 
-## Comandos mínimos
+## 1. Requirements
+
+- **Windows 10/11** for the complete workflow using `start /affinity` and PowerShell.
+- **Node.js >= 22** and npm (tested with Node.js v24.21.0).
+- **Python 3.11+** (tested with Python 3.14.7), with:
+  - `pandas` (tested with 3.0.6);
+  - `numpy` (tested with 2.5.4);
+  - `matplotlib` (tested with 3.11.2).
+- **LaTeX**, including `pdflatex` and `bibtex`, only if you want to compile the report.
+
+Pokémon Showdown (`pokemon-showdown@0.11.11`) is installed as an npm dependency. There is no need to clone the Showdown repository, build the simulator, or start a separate server.
+
+The experiments reported in the paper were run on an Intel Core i7-13620H (6 P-cores with SMT, 4 E-cores, and 16 logical CPUs), running Windows 11 and Pokémon Showdown 0.11.11. Absolute results depend on the machine used.
+
+## 2. Installation
+
+From the repository root, run:
 
 ```powershell
 npm ci
 python -m pip install pandas numpy matplotlib
+```
 
+`npm ci` installs the dependencies specified in `package-lock.json`, including `tsx` and `pokemon-showdown@0.11.11`.
+
+If the Pokémon Showdown installation is incomplete or `node_modules/pokemon-showdown` is missing, run `npm ci` again.
+
+## 3. Running the experiments
+
+### Full experiment
+
+The main command is:
+
+```powershell
 npm run experiments:run-all
-npm run analyze
-npm run figures
 ```
 
-O comando `npm run experiments:run-all` demora algumas horas; `npm run analyze` e `npm run figures` demoram segundos e podem ser repetidos a partir dos dados já existentes em `results/exp`.
+On the machine used for the report, execution takes approximately **4–5 hours**. The command runs the following experiment matrices sequentially:
 
-## Requisitos
+| Matrix | CPUs used | Threads | Points | Runs |
+|---|---|---:|---:|---:|
+| `expAll` | All 16 logical CPUs | 1, 2, 4, 6, 8, 10, 12, 16 | 17 | 170 |
+| `expP` | 6 P-cores with SMT (12 CPUs) | 1, 2, 4, 6, 8, 10, 12 | 15 | 150 |
+| `expP1` | 6 P-cores, one logical CPU per core | 1, 2, 4, 6, 8, 12 | 13 | 130 |
+| `expE` | 4 E-cores | 1, 2, 4, 8 | 9 | 90 |
+| `expSMT` | Two SMT siblings of the same P-core | 2 | 2 | 20 |
+| `expNOSMT` | Two distinct physical P-cores | 2 | 2 | 20 |
 
-- **Windows 10/11** para o fluxo completo com `start /affinity` e PowerShell.
-- **Node.js >= 22** (testado com v24.21.0) e npm.
-- **Pokémon Showdown 0.11.11**, instalado como dependência npm; não é preciso clonar o servidor nem arrancar um processo à parte.
-- **Python 3.11+** (testado com 3.14.7) com:
-  - `pandas` (testado com 3.0.6)
-  - `numpy` (testado com 2.5.4)
-  - `matplotlib` (testado com 3.11.2)
-- Opcional, apenas para compilar o relatório: uma distribuição LaTeX com `pdflatex` e `bibtex`.
+In total, the experimental matrix contains **58 points and 580 runs**, with 10 repetitions per point. In each matrix, `seq` runs only with one thread; `fixed` and `steal` run with all the listed thread counts.
 
-As experiências foram medidas num Intel Core i7-13620H (6 P-cores com SMT, 4 E-cores, 16 CPUs lógicas), Windows 11 e Pokémon Showdown 0.11.11. Os resultados absolutos dependem da máquina; os aliases de afinidade em `test/experiments.ts` assumem esta topologia.
+The default configuration matches the one used in the report:
 
-## Instalação
-
-```powershell
-npm ci
-python -m pip install pandas numpy matplotlib
-```
-
-`npm ci` usa o `package-lock.json` e instala também o `tsx` e o `pokemon-showdown@0.11.11`.
-
-### Pokémon Showdown
-
-O simulador vem do pacote npm `pokemon-showdown`, fixado em `package.json` na versão `0.11.11`. O `npm ci` instala o pacote completo, incluindo `dist/` e `data/`; **não** é necessário clonar o repositório do Showdown, correr `node build` nem iniciar o servidor. O código importa apenas a biblioteca:
-
-- `pokemon-showdown` para `BattleStream`, `getPlayerStreams`, `Dex`, `Teams`, `TeamValidator` e `PRNG`;
-- `pokemon-showdown/sim/tools/random-player-ai` para o `RandomPlayerAI`.
-
-Para instalar o Showdown, ou reparar uma instalação incompleta:
-
-```powershell
-npm install pokemon-showdown@0.11.11
-```
-
-Se `node_modules/pokemon-showdown` estiver em falta, corre `npm ci` antes de `npm run experiments:run-all`.
-
-## Verificação rápida
-
-Para ver o plano de execução sem correr nenhuma batalha:
-
-```powershell
-npm run experiments:run-all -- -DryRun
-```
-
-Para um teste curto do harness (não alimenta a análise principal, porque escreve em `results/demo`):
-
-```powershell
-npm run experiments:demo
-```
-
-## Experiência completa
-
-### Configuração usada no relatório
-
-Os valores por omissão de `test/experiments.ts` já correspondem à configuração final:
-
-| Parâmetro | Valor |
+| Parameter | Value |
 |---|---:|
 | `pop` | 24 |
 | `gens` | 8 |
-| `k` (batalhas por adversário) | 4 |
+| `k` (battles per opponent) | 4 |
 | `seed` | 1 |
 | `reps` | 10 |
 | `cooldown` | 15 s |
@@ -91,42 +73,34 @@ Os valores por omissão de `test/experiments.ts` já correspondem à configuraç
 | `order` | `interleaved` |
 | `order-seed` | 1 |
 
-Cada run executa `24 × 8 × 4 = 768` batalhas. A matriz completa tem **58 pontos** e **580 runs** (10 repetições por ponto). Os seeds das batalhas dependem apenas de `(seed base, geração, adversário, índice da batalha)`, pelo que todos os runs jogam exatamente as mesmas batalhas; só muda o escalonador.
+Each run executes `24 × 8 × 4 = 768` battles. Seeds depend only on `(base seed, generation, opponent, battle index)`, so every run executes the same battles; only the scheduler changes.
 
-### Comando principal
+### Quick checks
+
+To inspect the execution plan without running any battles:
 
 ```powershell
-npm run experiments:run-all
+npm run experiments:run-all -- -DryRun
 ```
 
-Este comando executa, uma matriz de cada vez:
+To run a short harness test:
 
-| Etapa | Máscara | Threads | Pontos | Runs |
-|---|---|---:|---:|---:|
-| `expAll` | todas as 16 CPUs lógicas | 1, 2, 4, 6, 8, 10, 12, 16 | 17 | 170 |
-| `expP` | 6 P-cores com SMT (12 CPUs) | 1, 2, 4, 6, 8, 10, 12 | 15 | 150 |
-| `expP1` | 6 P-cores, 1 CPU lógica por core | 1, 2, 4, 6, 8, 12 | 13 | 130 |
-| `expE` | 4 E-cores | 1, 2, 4, 8 | 9 | 90 |
-| `expSMT` | 2 irmãos SMT de um P-core | 2 | 2 | 20 |
-| `expNOSMT` | 2 P-cores físicos distintos | 2 | 2 | 20 |
-
-Em cada matriz, `seq` só corre com 1 thread; `fixed` e `steal` correm com todas as contagens indicadas.
-
-O progresso e os erros são registados em `results/run-all.log`. Os dados ficam em:
-
-```text
-results/exp/<máscara>/manifest.csv
-results/exp/<máscara>/<scheduler>-t<threads>-s<seed>-r<rep>.json
+```powershell
+npm run experiments:demo
 ```
 
-### Correr apenas parte da matriz
+The short test writes to `results/demo` and **must not** be used for the main analysis.
+
+### Running only selected matrices
+
+You can select specific matrices:
 
 ```powershell
 npm run experiments:run-all -- -Only expAll,expP
 npm run experiments:run-all -- -Only expAll,expP -GapSeconds 0
 ```
 
-Também é possível correr cada matriz diretamente:
+You can also run each matrix directly:
 
 ```powershell
 npm run experiments:expAll
@@ -137,7 +111,7 @@ npm run experiments:expSMT
 npm run experiments:expNOSMT
 ```
 
-Para usar outro diretório de saída, chama o harness diretamente:
+To choose a different output directory, run the harness directly:
 
 ```powershell
 npx tsx test/experiments.ts `
@@ -148,58 +122,73 @@ npx tsx test/experiments.ts `
   --out results/exp_rerun
 ```
 
-Os parâmetros `pop`, `gens`, `k`, `seed`, `warmup`, `validate`, `cooldown` e `order` podem ser passados explicitamente; os defaults são os da tabela acima.
+The `pop`, `gens`, `k`, `seed`, `warmup`, `validate`, `cooldown`, and `order` parameters can also be set explicitly. Their default values are shown in the table above.
 
-### O que esperar
+### Duration and recommendations
 
-- **Duração:** cerca de 4--5 horas nesta máquina, incluindo os 15 s de arrefecimento entre runs.
-- **Retoma:** não há retoma automática. Se interromperes uma matriz, ela recomeça do início e o respetivo `manifest.csv` é reescrito.
-- **Sobrescrita:** repetir a experiência escreve novamente em `results/exp` e substitui manifestos/JSON com o mesmo nome. Guarda uma cópia se quiseres preservar os dados atuais.
-- **Térmica:** corre com o portátil ligado à corrente e com o perfil de energia "Best performance"; fecha outras aplicações. Mesmo assim, as primeiras execuções são mais rápidas (7.7--36% no relatório), e a ordem intercalada serve para distribuir essa deriva pelos escalonadores.
+- The full experiment took approximately **4–5 hours** on my machine, including cooldown intervals.
+- There is no automatic resume: if a matrix is interrupted, it must be run again from the beginning, and its `manifest.csv` will be overwritten.
+- Running the experiment again overwrites files with the same names in `results/exp`. Make a backup if you want to preserve the existing results.
+- It is recommended to keep the laptop plugged in, use the **Best performance** power mode, and close other resource-intensive applications.
+- The first executions may be faster because of the system's thermal state. Interleaved execution order helps distribute this variation across schedulers.
 
-## Análise
+Progress and errors are recorded in `results/run-all.log`.
 
-Com os dados em `results/exp`, corre:
+Results are stored in:
+
+```text
+results/
+└── exp/
+    └── <affinity-mask>/
+        ├── manifest.csv
+        └── <scheduler>-t<threads>-s<seed>-r<rep>.json
+```
+
+## 4. Analyzing the results
+
+After running the experiments, generate the analysis files with:
 
 ```powershell
 npm run analyze
 ```
 
-O script lê `results/exp/*/manifest.csv` e os JSON de cada run, e escreve em `results/analysis`:
+The script reads `results/exp/*/manifest.csv` and the JSON files for each run. The results are written to `results/analysis`:
 
-| Ficheiro | Conteúdo |
+| File | Contents |
 |---|---|
-| `runs.csv` | uma linha por run, com tempos e métricas extraídas do JSON |
-| `summary.csv` | medianas, IC 95% bootstrap, speedup em relação ao `seq t=1` da mesma máscara e eficiência |
-| `compare_fixed_steal.csv` | razão direta `fixed/steal`, IC bootstrap e vantagem do steal |
-| `battle_cost.csv` | custo por batalha em função das threads |
+| `runs.csv` | One row per run, with timings and metrics extracted from the JSON files |
+| `summary.csv` | Medians, 95% bootstrap CIs, speedup relative to the `seq` run with the same affinity mask, and efficiency |
+| `compare_fixed_steal.csv` | Direct `fixed/steal` ratio, bootstrap CI, and work-stealing advantage |
+| `battle_cost.csv` | Battle cost as a function of the number of threads |
 
-No terminal, o script imprime ainda:
+The script also prints the following information to the terminal:
 
-- o teste principal de H1 por sobreposição dos IC de speedup;
-- a comparação direta `fixed/steal` (complemento);
-- as comparações SMT vs. NOSMT;
-- P vs. P1;
-- utilização dos workers;
-- custo por batalha.
+- H1's main criterion, based on the overlap of speedup confidence intervals;
+- the direct `fixed/steal` comparison, as a complementary analysis;
+- SMT vs. NOSMT and P vs. P1 comparisons;
+- worker utilisation;
+- battle cost.
 
-Notas importantes:
+**Important limitations of the statistical analysis:** `analyze.py` calculates medians, bootstrap CIs, and ratios, but it does not calculate the Mann–Whitney test, Cliff's δ, the Holm correction, or the bootstrap difference used for H2. The values reported for these analyses were calculated separately from `runs.csv`:
+- for Table 1, the two-sided Mann–Whitney test is applied to `run_ms` values for `fixed` and `steal`, Cliff's δ is calculated, and the 25 p-values are corrected using Holm's method;
+- for H2, `R = T(t)/T(6)` is calculated for each scheduler, followed by a bootstrap of the difference `R_fixed - R_steal`.
 
-- `battle_cost_ms` é a **mediana de `taskStats.median`**, isto é, o custo real de uma batalha. Não confundir com `run_ms / total_battles`, que é a inversa do throughput e desce com as threads.
-- O critério principal de H1 é a sobreposição dos IC de speedup; o rácio direto `fixed/steal` é um complemento.
-- O `analyze.py` calcula medianas, IC bootstrap e rácios, mas **não** calcula Mann--Whitney, Cliff's δ, a correção de Holm nem o bootstrap da diferença usado em H2. Esses valores do relatório foram obtidos à parte a partir de `runs.csv`: para a Tabela 1, aplica Mann--Whitney bilateral a `run_ms` de `fixed` vs. `steal`, calcula o δ de Cliff e corrige os 25 valores com Holm; para H2, calcula `R = T(t)/T(6)` por scheduler e faz bootstrap da diferença `R_fixed - R_steal`.
-- Se usares outro diretório de resultados (por exemplo `results/exp_rerun`), altera `EXPERIMENTS` em `test/analyze.py` ou copia os dados para `results/exp`.
-- Num clone Git, o `.gitignore` ignora `*.json`; confirma que os JSON por run existem em `results/exp` antes de `npm run analyze`. Se faltarem, corre a experiência ou copia-os para lá.
+Notes on metrics and data:
 
-## Figuras
+- `battle_cost_ms` is the **median of `taskStats.median`**, i.e. the measured cost of one battle. It should not be confused with `run_ms / total_battles`, which represents the inverse of throughput and decreases as the number of threads increases.
+- H1's main criterion is the overlap of speedup CIs; the direct `fixed/steal` ratio is a complementary analysis.
+- If you use a different results directory (for example, `results/exp_rerun`), change `EXPERIMENTS` in `test/analyze.py` or copy the data to `results/exp`.
+- In a Git clone, `.gitignore` ignores `*.json` files. Make sure the per-run JSON files exist in `results/exp` before running `npm run analyze`.
 
-Depois da análise:
+## 5. Generating the figures
+
+After running the analysis, execute:
 
 ```powershell
 npm run figures
 ```
 
-O script lê `results/analysis/runs.csv` e escreve seis PDF em `results/figures`:
+The script reads `results/analysis/runs.csv` and generates six PDFs in `results/figures`:
 
 ```text
 fig01_runtime_all.pdf
@@ -210,47 +199,41 @@ fig05_speedup_masks.pdf
 fig06_smt_vs_nosmt.pdf
 ```
 
-A figura `fig05` é 2×2 e deve ser incluída no LaTeX com `figure*`.
+Figure `fig05` has a 2×2 layout and should be included in LaTeX using the `figure*` environment.
 
-## Relatório (opcional)
+## 6. Project and results structure
 
-```powershell
-cd docs
-pdflatex -interaction=nonstopmode FinalReport.tex
-bibtex FinalReport
-pdflatex -interaction=nonstopmode FinalReport.tex
-pdflatex -interaction=nonstopmode FinalReport.tex
-```
-
-O resultado é `docs/FinalReport.pdf`. Se tiveres `latexmk` disponível, podes usar `latexmk -pdf FinalReport.tex`; nesta instalação de MiKTeX o `latexmk` não funciona por falta de Perl, pelo que o fluxo acima é o mais fiável.
-
-## Estrutura dos resultados
+The main results directories are:
 
 ```text
 results/
-  exp/
-    all/       manifest.csv + um JSON por run
-    P/
-    P1/
-    E/
-    SMT/
-    NOSMT/
-  analysis/
-    runs.csv
-    summary.csv
-    compare_fixed_steal.csv
-    battle_cost.csv
-  figures/
-    fig01_runtime_all.pdf
-    ...
+├── exp/
+│   ├── all/
+│   ├── P/
+│   ├── P1/
+│   ├── E/
+│   ├── SMT/
+│   └── NOSMT/
+├── analysis/
+│   ├── runs.csv
+│   ├── summary.csv
+│   ├── compare_fixed_steal.csv
+│   └── battle_cost.csv
+└── figures/
+    ├── fig01_runtime_all.pdf
+    ├── fig02_speedup_all.pdf
+    ├── fig03_battle_cost_all.pdf
+    ├── fig04_utilization_all.pdf
+    ├── fig05_speedup_masks.pdf
+    └── fig06_smt_vs_nosmt.pdf
 ```
 
-`results/exp` é a fonte primária dos dados e não deve ser apagado: a análise e as figuras podem ser regeneradas a partir dele sem repetir a experiência.
+`results/exp` contains the primary data. The analysis and figures can be regenerated from these data without running the experiments again.
 
-## Reprodutibilidade e limitações
+## 7. Reproducibility and limitations
 
-- **Máquina diferente:** os aliases `P`, `E`, `P1`, `SMT` e `NOSMT` em `test/experiments.ts` assumem 16 CPUs lógicas e a topologia do i7-13620H. Noutra máquina, ajusta `AFFINITY_ALIASES` ou passa uma máscara hexadecimal em `--affinity`.
-- **Afinidade:** o Node não fixa threads individuais; a máscara restringe o processo inteiro (master, workers e threads auxiliares do V8).
-- **Linux:** a afinidade por run usa `taskset`; o script `run-all.ps1` é PowerShell, pelo que em Linux deves correr as matrizes individuais (`npm run experiments:expAll`, etc.) em vez de `run-all.ps1`.
-- **Carga de trabalho:** o relatório assume `24 × 8 × 4 = 768` batalhas por run. Se alterares `pop`, `gens` ou `k`, os números de batalhas e os tempos deixam de ser diretamente comparáveis aos do relatório.
-- **Variabilidade:** as 10 repetições medem ruído de timing, não variabilidade da carga. A conclusão principal é sobre esta máquina, este workload e esta distribuição de custos por batalha.
+- **Machine topology:** the `P`, `E`, `P1`, `SMT`, and `NOSMT` aliases in `test/experiments.ts` assume 16 logical CPUs and the topology of the Intel Core i7-13620H. On another machine, adjust `AFFINITY_ALIASES` or pass a hexadecimal mask through `--affinity`.
+- **Affinity:** Node.js does not pin individual worker threads to cores. The affinity mask restricts the entire process, including the master, workers, and V8 helper threads.
+- **Linux:** per-run affinity uses `taskset`, but `run-all.ps1` is a PowerShell script. On Linux, run the matrices individually (for example, `npm run experiments:expAll`) instead of using `run-all.ps1`.
+- **Workload:** the report assumes `24 × 8 × 4 = 768` battles per run. If you change `pop`, `gens`, or `k`, the number of battles and timings will no longer be directly comparable with the report.
+- **Variability:** the 10 repetitions measure timing noise, not workload variability. The conclusions apply to this machine, this workload, and this distribution of battle costs.
