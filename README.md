@@ -8,6 +8,8 @@ A Node.js/TypeScript implementation of a genetic algorithm (GA) that evaluates P
 
 The repository includes the experimental harness, raw data, analysis scripts, figures, and the final report.
 
+The final report is available at `docs/`.
+
 ## 1. Requirements
 
 - **Windows 10/11** for the complete workflow using `start /affinity` and PowerShell.
@@ -16,7 +18,6 @@ The repository includes the experimental harness, raw data, analysis scripts, fi
   - `pandas` (tested with 3.0.6);
   - `numpy` (tested with 2.5.4);
   - `matplotlib` (tested with 3.11.2).
-- **LaTeX**, including `pdflatex` and `bibtex`, only if you want to compile the report.
 
 Pokémon Showdown (`pokemon-showdown@0.11.11`) is installed as an npm dependency. There is no need to clone the Showdown repository, build the simulator, or start a separate server.
 
@@ -158,20 +159,22 @@ The script reads `results/exp/*/manifest.csv` and the JSON files for each run. T
 |---|---|
 | `runs.csv` | One row per run, with timings and metrics extracted from the JSON files |
 | `summary.csv` | Medians, 95% bootstrap CIs, speedup relative to the `seq` run with the same affinity mask, and efficiency |
-| `compare_fixed_steal.csv` | Direct `fixed/steal` ratio, bootstrap CI, and work-stealing advantage |
+| `h1_stats.csv` | H1: direct `fixed/steal` ratio, bootstrap CI, work-stealing advantage, two-sided Mann–Whitney `p_value`, Cliff's δ, and Holm-adjusted `p_holm` for the 25 comparisons |
+| `h2_slowdown.csv` | H2: `R = T(t)/T(reference)` per scheduler, the difference `R_fixed - R_steal`, and its bootstrap 95% CI |
 | `battle_cost.csv` | Battle cost as a function of the number of threads |
 
 The script also prints the following information to the terminal:
 
 - H1's main criterion, based on the overlap of speedup confidence intervals;
-- the direct `fixed/steal` comparison, as a complementary analysis;
+- H1's complementary direct `fixed/steal` comparison and its inference: two-sided Mann–Whitney on `run_ms`, Cliff's δ, and the Holm correction over the 25 comparisons;
+- H2: `R = T(t)/T(reference)` per scheduler and the bootstrap difference `R_fixed - R_steal`;
 - SMT vs. NOSMT and P vs. P1 comparisons;
 - worker utilisation;
 - battle cost.
 
-**Important limitations of the statistical analysis:** `analyze.py` calculates medians, bootstrap CIs, and ratios, but it does not calculate the Mann–Whitney test, Cliff's δ, the Holm correction, or the bootstrap difference used for H2. The values reported for these analyses were calculated separately from `runs.csv`:
-- for Table 1, the two-sided Mann–Whitney test is applied to `run_ms` values for `fixed` and `steal`, Cliff's δ is calculated, and the 25 p-values are corrected using Holm's method;
-- for H2, `R = T(t)/T(6)` is calculated for each scheduler, followed by a bootstrap of the difference `R_fixed - R_steal`.
+**Statistical details.** All resampling uses 10,000 bootstrap resamples with `SEED = 12345`.
+- For H1, the two-sided Mann–Whitney test is applied to the `run_ms` values of `fixed` and `steal` (unpaired, `n = 10` per group) using the normal approximation with tie correction and a 0.5 continuity correction. Cliff's δ is `P(fixed > steal) - P(fixed < steal)`, so `δ = +1` means every fixed run is slower than every steal run. The 25 p-values (four classes at their available thread counts) are corrected with Holm's step-down method and stored in `p_holm`. `significant` marks a direct ratio whose bootstrap CI excludes 1, while `significant_holm` marks `p_holm < 0.05`.
+- For H2, `R_fixed` and `R_steal` are median ratios `T(t)/T(reference)` (reference is 6 threads where available; `E` compares 4 to 8 threads and `SMT` compares the SMT siblings with two P-cores). The CI is a percentile bootstrap of `R_fixed - R_steal`; `excludes_zero` marks comparisons whose CI does not contain 0, the direction H2 predicts.
 
 Notes on metrics and data:
 
@@ -199,8 +202,6 @@ fig05_speedup_masks.pdf
 fig06_smt_vs_nosmt.pdf
 ```
 
-Figure `fig05` has a 2×2 layout and should be included in LaTeX using the `figure*` environment.
-
 ## 6. Project and results structure
 
 The main results directories are:
@@ -217,7 +218,8 @@ results/
 ├── analysis/
 │   ├── runs.csv
 │   ├── summary.csv
-│   ├── compare_fixed_steal.csv
+│   ├── h1_stats.csv
+│   ├── h2_slowdown.csv
 │   └── battle_cost.csv
 └── figures/
     ├── fig01_runtime_all.pdf
